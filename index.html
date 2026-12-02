@@ -1,0 +1,4327 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>クロスワード自動生成スタジオ（再帰探索 × 数理最適化）</title>
+  <!-- PWA / モバイル対応メタ設定 -->
+  <meta name="theme-color" content="#111827" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="クロスワードスタジオ" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <!-- SheetJS (xlsx/xls/xlsm 読込・出力用) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- html2canvas & jsPDF (画像・PDF出力用) -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --border: #d8dee9;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --accent: #e11d48;
+      --success: #059669;
+      --warn: #d97706;
+      --cell-size: 42px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header {
+      background: #111827;
+      color: #fff;
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      letter-spacing: 0.03em;
+    }
+
+    header .subtitle {
+      font-size: 0.8rem;
+      color: #9ca3af;
+    }
+
+    .app-layout {
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      gap: 20px;
+      padding: 20px;
+      max-width: 1500px;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 960px) {
+      .app-layout { grid-template-columns: 1fr; }
+    }
+
+    /* 共有プレイリンクからの起動時レイアウト */
+    body.shared-play-mode .app-layout {
+      grid-template-columns: 1fr;
+      max-width: 980px;
+    }
+
+    body.shared-play-mode .sidebar,
+    body.shared-play-mode #tabAnswer,
+    body.shared-play-mode #tabProblem,
+    body.shared-play-mode #btnSavePuzzleToolbar {
+      display: none !important;
+    }
+
+    #btnExitSharedPlay {
+      display: none;
+      background: #374151;
+      color: #fff;
+      border-color: #4b5563;
+    }
+
+    #btnExitSharedPlay:hover {
+      background: #4b5563;
+    }
+
+    body.shared-play-mode #btnExitSharedPlay {
+      display: inline-block;
+    }
+
+    #btnInstallPwa {
+      display: none;
+      background: #2563eb;
+      color: #fff;
+      border-color: #2563eb;
+    }
+
+    #btnInstallPwa:hover {
+      background: #1d4ed8;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .section-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      margin: 0 0 12px 0;
+      padding-bottom: 6px;
+      border-bottom: 2px solid #eef2f7;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .drop-zone {
+      border: 2px dashed #94a3b8;
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+      background: #f8fafc;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+
+    .drop-zone p {
+      margin: 4px 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .drop-zone strong {
+      color: var(--primary);
+      font-size: 0.9rem;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+
+    button:hover:not(:disabled) {
+      background: #f1f5f9;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    .btn-success {
+      background: var(--success);
+      color: #fff;
+      border-color: var(--success);
+    }
+
+    .btn-success:hover:not(:disabled) {
+      background: #047857;
+    }
+
+    .btn-danger {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: #be123c;
+    }
+
+    .btn-sm {
+      padding: 5px 9px;
+      font-size: 0.76rem;
+    }
+
+    .btn-full {
+      width: 100%;
+      padding: 11px;
+      font-size: 0.95rem;
+    }
+
+    .form-group {
+      margin-bottom: 12px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+      color: #374151;
+    }
+
+    .form-group input[type="text"],
+    .form-group input[type="number"],
+    .form-group select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.88rem;
+      font-family: inherit;
+      background: #fff;
+    }
+
+    .form-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .checkbox-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .checkbox-group label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 400;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    /* ツリー型ジャンル選択UI */
+    .genre-tree-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+      font-size: 0.76rem;
+    }
+
+    .genre-tree-controls .tree-actions {
+      display: flex;
+      gap: 4px;
+    }
+
+    .genre-tree-controls button {
+      padding: 3px 7px;
+      font-size: 0.72rem;
+    }
+
+    .genre-tree-summary {
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .genre-tree-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #f8fafc;
+      max-height: 220px;
+      overflow-y: auto;
+      padding: 6px 8px;
+      font-size: 0.82rem;
+    }
+
+    .genre-tree-empty {
+      color: var(--muted);
+      font-size: 0.8rem;
+      padding: 8px 4px;
+      text-align: center;
+    }
+
+    .tree-node {
+      margin: 2px 0;
+    }
+
+    .tree-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 4px;
+      border-radius: 4px;
+    }
+
+    .tree-row:hover {
+      background: #e2e8f0;
+    }
+
+    .tree-toggle {
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-size: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .tree-toggle:hover {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+
+    .tree-toggle-spacer {
+      width: 18px;
+      height: 18px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .tree-label {
+      display: flex !important;
+      align-items: center;
+      gap: 5px;
+      margin: 0 !important;
+      font-weight: 500 !important;
+      font-size: 0.81rem !important;
+      cursor: pointer;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .tree-label-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tree-count {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+
+    .tree-children {
+      padding-left: 18px;
+      border-left: 1px dashed #cbd5e1;
+      margin-left: 8px;
+      display: none;
+    }
+
+    .tree-children.open {
+      display: block;
+    }
+
+    .file-status {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      background: #f1f5f9;
+      display: none;
+      white-space: pre-line;
+    }
+
+    .file-status.ok {
+      display: block;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+    }
+
+    .file-status.err {
+      display: block;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+
+    .progress-wrap {
+      margin-top: 10px;
+      display: none;
+    }
+
+    .progress-bar-bg {
+      height: 8px;
+      background: #e2e8f0;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--primary);
+      transition: width 0.15s;
+    }
+
+    .progress-text {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 4px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* Main Workspace */
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .mode-tabs {
+      display: inline-flex;
+      background: #e2e8f0;
+      padding: 3px;
+      border-radius: 8px;
+    }
+
+    .mode-tabs button {
+      border: none;
+      background: transparent;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      border-radius: 6px;
+    }
+
+    .mode-tabs button.active {
+      background: #fff;
+      color: var(--primary);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+    }
+
+    .puzzle-title-display {
+      margin-top: 14px;
+      padding: 8px 14px;
+      background: #f8fafc;
+      border-left: 4px solid var(--primary);
+      border-radius: 6px;
+      font-size: 1.08rem;
+      font-weight: 800;
+      color: #111827;
+      display: none;
+    }
+
+    /* プレイタイマー＆リンクバー */
+    .play-timer-badge {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      background: #111827;
+      color: #fff;
+      padding: 5px 12px;
+      border-radius: 99px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .play-timer-badge.completed {
+      background: var(--success);
+    }
+
+    .play-link-bar {
+      display: none;
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 8px;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .play-link-bar.visible {
+      display: flex;
+    }
+
+    .play-link-bar label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #1e40af;
+      white-space: nowrap;
+    }
+
+    .play-link-bar input {
+      flex: 1;
+      min-width: 180px;
+      padding: 6px 9px;
+      border: 1px solid #93c5fd;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      background: #fff;
+      color: #1f2937;
+    }
+
+    .stats-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.82rem;
+    }
+
+    .stat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      padding: 3px 9px;
+      border-radius: 99px;
+    }
+
+    .stat-chip strong { color: var(--primary); }
+    .stat-chip.success strong { color: var(--success); }
+    .stat-chip.warn strong { color: var(--warn); }
+
+    .board-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow-x: auto;
+      padding: 16px 8px;
+    }
+
+    .crossword-grid {
+      display: grid;
+      border: 2.5px solid #111827;
+      background: #111827;
+      gap: 1px;
+      user-select: none;
+    }
+
+    .cell {
+      width: var(--cell-size);
+      height: var(--cell-size);
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+    }
+
+    .cell.play-clickable {
+      cursor: pointer;
+    }
+
+    .cell.play-clickable:hover:not(.black) {
+      background: #f0f9ff;
+    }
+
+    .cell.black {
+      background: #1f2937;
+    }
+
+    .cell.highlighted {
+      background: #dbeafe;
+    }
+
+    .cell.double-frame {
+      box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 5px var(--accent);
+      background: #fff1f2;
+    }
+
+    .cell.double-frame.highlighted {
+      background: #ffe4e6;
+    }
+
+    .cell-num {
+      position: absolute;
+      top: 1px;
+      left: 2px;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      color: #374151;
+      pointer-events: none;
+    }
+
+    .cell-badge {
+      position: absolute;
+      bottom: 1px;
+      right: 2px;
+      font-size: 10px;
+      font-weight: 800;
+      line-height: 1;
+      color: var(--accent);
+      pointer-events: none;
+    }
+
+    .cell-letter {
+      font-size: calc(var(--cell-size) * 0.5);
+      font-weight: 700;
+      color: #111827;
+    }
+
+    .cell-input {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: transparent;
+      text-align: center;
+      font-size: calc(var(--cell-size) * 0.48);
+      font-weight: 700;
+      font-family: inherit;
+      color: #1d4ed8;
+      outline: none;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    .cell.correct .cell-input { color: var(--success); }
+    .cell.wrong .cell-input { color: var(--accent); background: #fee2e2; }
+
+    /* Answer Strip for Double-Frame */
+    .answer-strip {
+      margin-top: 18px;
+      padding: 12px 16px;
+      background: #fff1f2;
+      border: 1px solid #fecdd3;
+      border-radius: 8px;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .answer-strip-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #9f1239;
+    }
+
+    .answer-boxes {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .answer-box {
+      width: 38px;
+      height: 38px;
+      border: 2px solid var(--accent);
+      background: #fff;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 1.05rem;
+      cursor: pointer;
+    }
+
+    .answer-box span.lbl {
+      position: absolute;
+      top: 1px;
+      left: 3px;
+      font-size: 9px;
+      color: var(--accent);
+      font-weight: 800;
+    }
+
+    .answer-submit-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 4px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .answer-submit-row input {
+      padding: 6px 10px;
+      border: 1px solid #fda4af;
+      border-radius: 6px;
+      font-size: 0.88rem;
+      font-family: inherit;
+      width: 190px;
+      background: #fff;
+    }
+
+    .answer-feedback {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #be123c;
+    }
+
+    .clues-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 720px) {
+      .clues-grid { grid-template-columns: 1fr; }
+    }
+
+    .clue-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .clue-item {
+      padding: 7px 10px;
+      border-radius: 6px;
+      border: 1px solid #eef2f7;
+      font-size: 0.86rem;
+      cursor: pointer;
+      transition: background 0.12s;
+      display: flex;
+      gap: 8px;
+      align-items: baseline;
+    }
+
+    .clue-item:hover {
+      background: #eff6ff;
+      border-color: #bfdbfe;
+    }
+
+    .clue-item.active {
+      background: #dbeafe;
+      border-color: var(--primary);
+    }
+
+    .clue-num {
+      font-weight: 700;
+      color: var(--primary);
+      min-width: 24px;
+    }
+
+    .clue-meta {
+      margin-left: auto;
+      font-size: 0.74rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--muted);
+    }
+
+    .empty-state p { margin: 6px 0; }
+
+    /* エラー・警告・情報ボックス */
+    .notice-box {
+      padding: 12px 14px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      display: none;
+      white-space: pre-line;
+      line-height: 1.55;
+    }
+
+    .notice-box.warn {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+    }
+
+    .notice-box.error {
+      background: #fef2f2;
+      border: 1px solid #fca5a5;
+      color: #991b1b;
+    }
+
+    .notice-box.info {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+    }
+
+    .notice-title {
+      font-weight: 700;
+      margin-bottom: 3px;
+      display: block;
+    }
+
+    /* モーダル共通 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      background: #fff;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 460px;
+      padding: 20px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-height: 92vh;
+      overflow-y: auto;
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      color: #111827;
+    }
+
+    .modal-close {
+      background: transparent;
+      border: none;
+      font-size: 1.2rem;
+      line-height: 1;
+      padding: 4px 8px;
+      color: var(--muted);
+    }
+
+    .modal-dir-tabs {
+      display: flex;
+      gap: 6px;
+    }
+
+    .modal-dir-tabs button {
+      flex: 1;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+    }
+
+    .modal-dir-tabs button.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .modal-clue-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.88rem;
+      color: #1f2937;
+    }
+
+    .modal-letter-boxes {
+      display: flex;
+      gap: 6px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .modal-letter-box {
+      width: 38px;
+      height: 38px;
+      border: 2px solid #cbd5e1;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      font-weight: 700;
+      background: #fff;
+      color: var(--primary);
+    }
+
+    .modal-letter-box.filled-preview {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+
+    .modal-letter-box.existing {
+      color: #64748b;
+      background: #f1f5f9;
+    }
+
+    .modal-input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 2px solid #93c5fd;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-family: inherit;
+      outline: none;
+    }
+
+    .modal-input:focus {
+      border-color: var(--primary);
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+
+    /* クリアモーダル用スコアカード */
+    .share-card {
+      background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+      border: 2px solid #bfdbfe;
+      border-radius: 12px;
+      padding: 18px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .share-card-badge {
+      display: inline-block;
+      background: var(--success);
+      color: #fff;
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 99px;
+      letter-spacing: 0.04em;
+    }
+
+    .share-card-title {
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: #111827;
+      margin: 0;
+    }
+
+    .share-card-time {
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--primary);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+
+    .share-card-meta {
+      font-size: 0.82rem;
+      color: #475569;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .share-mini-grid {
+      display: grid;
+      gap: 1.5px;
+      background: #1e293b;
+      padding: 2px;
+      border-radius: 4px;
+      margin-top: 4px;
+    }
+
+    .share-mini-cell {
+      width: 10px;
+      height: 10px;
+      background: #fff;
+    }
+
+    .share-mini-cell.black {
+      background: #1e293b;
+    }
+
+    .share-mini-cell.double {
+      background: #fb7185;
+    }
+
+    .share-buttons-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .btn-x {
+      background: #111827;
+      color: #fff;
+      border-color: #111827;
+    }
+
+    .btn-x:hover {
+      background: #374151;
+    }
+
+    .btn-line {
+      background: #06c755;
+      color: #fff;
+      border-color: #06c755;
+    }
+
+    .btn-line:hover {
+      background: #05b34c;
+    }
+
+    /* 印刷用スタイル */
+    @media print {
+      header, .sidebar, .toolbar, .stats-bar, .notice-box, .play-link-bar, .modal-backdrop {
+        display: none !important;
+      }
+      body { background: #fff; }
+      .app-layout { display: block; padding: 0; }
+      .panel { border: none; box-shadow: none; padding: 0; }
+      .puzzle-title-display {
+        background: transparent;
+        border-left: none;
+        text-align: center;
+        font-size: 1.25rem;
+      }
+      .cell.black {
+        background: #111 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .cell.double-frame {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .clues-grid { margin-top: 16px; }
+      .clue-item { border: none; padding: 3px 0; }
+      .clue-meta { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>クロスワード自動生成スタジオ</h1>
+    <div class="subtitle">再帰探索（バックトラッキング） × 数理最適化（語彙割当 &amp; 二重枠配置）</div>
+  </div>
+  <div style="display:flex; gap:8px; align-items:center;">
+    <button id="btnInstallPwa" class="btn-sm" type="button">アプリとしてインストール</button>
+    <button id="btnExitSharedPlay" class="btn-sm" type="button">作問スタジオを開く</button>
+  </div>
+</header>
+
+<div class="app-layout">
+  <!-- 左サイドバー：読込＆設定 -->
+  <aside class="sidebar">
+    <section class="panel">
+      <h2 class="section-title">1. 単語ファイルの読込</h2>
+      <div id="dropZone" class="drop-zone">
+        <strong>クリックまたはファイルをドロップ</strong>
+        <p>対応形式: CSV / TSV / XLSX / XLS / XLSM</p>
+        <p style="font-size:0.74rem;">必須:「ワード/単語」「ヒント/カギ」<br>任意:「カテゴリー(大分類)」「ジャンル(中分類)」「テーマ(小分類)」</p>
+        <input id="fileInput" type="file" accept=".csv,.tsv,.xlsx,.xls,.xlsm" style="display:none;" />
+      </div>
+      <div class="btn-row">
+        <button id="btnLoadSample" class="btn-sm" type="button">サンプルデータ読込</button>
+        <button id="btnDownloadTemplate" class="btn-sm" type="button">テンプレートCSV出力</button>
+      </div>
+      <div id="fileStatus" class="file-status"></div>
+    </section>
+
+    <section class="panel">
+      <h2 class="section-title">2. 作問条件・最適化設定</h2>
+
+      <div class="form-group">
+        <label for="puzzleTitleInput">クロスワードのタイトル（任意）</label>
+        <input id="puzzleTitleInput" type="text" placeholder="例: 北海道グルメクロスワード" />
+      </div>
+
+      <div class="form-group">
+        <label>カテゴリー・ジャンル・テーマ（複数選択可）</label>
+        <div class="genre-tree-controls">
+          <div class="tree-actions">
+            <button id="btnTreeCheckAll" type="button" disabled>全選択</button>
+            <button id="btnTreeUncheckAll" type="button" disabled>全解除</button>
+            <button id="btnTreeExpandAll" type="button" disabled>全展開</button>
+            <button id="btnTreeCollapseAll" type="button" disabled>全閉</button>
+          </div>
+          <span id="genreTreeSummary" class="genre-tree-summary">0件選択</span>
+        </div>
+        <div id="genreTreeBox" class="genre-tree-box">
+          <div class="genre-tree-empty">ファイルを読み込んでください</div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="answerInput">指定する答え（任意）</label>
+        <input id="answerInput" type="text" placeholder="例: サッポロ（空欄なら指定なし）" />
+      </div>
+
+      <div class="form-group">
+        <label for="answerMode">答えの配置方式</label>
+        <select id="answerMode">
+          <option value="double">二重枠（拾い読み）方式 — A, B, C...を拾うと答えになる</option>
+          <option value="seed">シード語（直接配置）方式 — 答えの語を中央に配置して展開</option>
+        </select>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-group">
+          <label for="gridSize">最大盤面サイズ</label>
+          <select id="gridSize">
+            <option value="7">7 × 7</option>
+            <option value="9">9 × 9</option>
+            <option value="11" selected>11 × 11</option>
+            <option value="13">13 × 13</option>
+            <option value="15">15 × 15</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="targetWords">目標単語数</label>
+          <input id="targetWords" type="number" min="4" max="50" value="14" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="timeLimit">探索・最適化の計算上限（秒）</label>
+        <input id="timeLimit" type="number" min="1" max="15" value="3" />
+      </div>
+
+      <div class="checkbox-group">
+        <label>
+          <input id="optKatakana" type="checkbox" checked />
+          ひらがなをカタカナに統一する
+        </label>
+        <label>
+          <input id="optSmallKana" type="checkbox" checked />
+          小書き文字（ァィゥェォッャュョ）を大文字扱いする
+        </label>
+        <label>
+          <input id="optFallbackGenre" type="checkbox" />
+          選択分野だけで答えの文字が不足時、未選択分野で補完する
+        </label>
+      </div>
+
+      <div style="margin-top:16px;">
+        <button id="btnGenerate" class="btn-primary btn-full" type="button" disabled>
+          クロスワードを生成する
+        </button>
+        <button id="btnCancel" class="btn-danger btn-full" type="button" style="display:none; margin-top:8px;">
+          計算を中止
+        </button>
+      </div>
+
+      <div id="progressWrap" class="progress-wrap">
+        <div class="progress-bar-bg">
+          <div id="progressFill" class="progress-bar-fill"></div>
+        </div>
+        <div class="progress-text">
+          <span id="progressLabel">準備中...</span>
+          <span id="progressPct">0%</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2 class="section-title">3. 生成データの保存・読込</h2>
+      <div class="btn-row" style="margin-top:0; margin-bottom:10px;">
+        <button id="btnSavePuzzle" class="btn-success btn-sm" type="button" disabled>現在のクロスワードを保存</button>
+        <button id="btnImportJson" class="btn-sm" type="button">JSONから読込</button>
+        <input id="jsonFileInput" type="file" accept=".json,application/json" style="display:none;" />
+      </div>
+      <div class="form-group" style="margin-bottom:8px;">
+        <label for="savedPuzzleSelect">ブラウザ保存済みデータ</label>
+        <select id="savedPuzzleSelect" disabled>
+          <option value="">（保存されたデータはありません）</option>
+        </select>
+      </div>
+      <div class="btn-row" style="margin-top:0;">
+        <button id="btnLoadSavedPuzzle" class="btn-sm btn-primary" type="button" disabled>読込</button>
+        <button id="btnDeleteSavedPuzzle" class="btn-sm" type="button" disabled>削除</button>
+      </div>
+      <p style="margin:8px 0 0 0; font-size:0.74rem; color:var(--muted);">
+        ※読み込んだクロスワードから「プレイリンク作成」を押すと、同じプレイリンクをいつでも再発行できます。
+      </p>
+    </section>
+  </aside>
+
+  <!-- 右メインエリア：盤面＆カギ -->
+  <main class="workspace">
+    <section class="panel">
+      <div class="toolbar">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div class="mode-tabs" role="tablist">
+            <button id="tabAnswer" class="active" type="button">解答表示</button>
+            <button id="tabProblem" type="button">問題表示（空欄）</button>
+            <button id="tabPlay" type="button">プレイ（入力）</button>
+          </div>
+          <div id="playTimerBadge" class="play-timer-badge" aria-live="polite">
+            <span>⏱</span>
+            <span id="playTimerText">00:00</span>
+          </div>
+        </div>
+        <div class="btn-row" style="margin-top:0;">
+          <button id="btnCheckPlay" class="btn-sm" type="button" style="display:none;">答え合わせ</button>
+          <button id="btnSavePuzzleToolbar" class="btn-sm btn-success" type="button" disabled>保存</button>
+          <button id="btnCreatePlayLink" class="btn-sm btn-primary" type="button" disabled>プレイリンク作成</button>
+          <button id="btnExportPdf" class="btn-sm" type="button" disabled>PDF出力</button>
+          <button id="btnExportJpg" class="btn-sm" type="button" disabled>JPG出力</button>
+          <button id="btnExportWebp" class="btn-sm" type="button" disabled>WebP出力</button>
+          <button id="btnExportCsv" class="btn-sm" type="button" disabled>CSV出力</button>
+          <button id="btnExportXlsx" class="btn-sm" type="button" disabled>XLSX出力</button>
+          <button id="btnExportJson" class="btn-sm" type="button" disabled>JSON出力</button>
+          <button id="btnPrint" class="btn-sm" type="button" disabled>印刷</button>
+        </div>
+      </div>
+
+      <div id="playLinkBar" class="play-link-bar">
+        <label for="playLinkInput">プレイリンク:</label>
+        <input id="playLinkInput" type="text" readonly />
+        <button id="btnCopyPlayLink" class="btn-sm btn-primary" type="button">URLをコピー</button>
+        <button id="btnOpenPlayLink" class="btn-sm" type="button">新しいタブで開く</button>
+        <button id="btnClosePlayLinkBar" class="btn-sm" type="button">閉じる</button>
+      </div>
+
+      <div id="noticeBox" class="notice-box" style="margin-top:12px;"></div>
+      <div id="puzzleTitleDisplay" class="puzzle-title-display"></div>
+      <div id="statsBar" class="stats-bar" style="margin-top:12px; display:none;"></div>
+
+      <div id="boardContainer" class="board-container">
+        <div class="empty-state">
+          <p style="font-size:1.05rem; font-weight:700; color:#374151;">まだクロスワードが生成されていません</p>
+          <p>左側からCSV/Excelファイルを読み込むか、「サンプルデータ読込」を押して生成を開始してください。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="cluesPanel" class="panel" style="display:none;">
+      <div class="clues-grid">
+        <div>
+          <h3 class="section-title">ヨコのカギ</h3>
+          <ul id="acrossClues" class="clue-list"></ul>
+        </div>
+        <div>
+          <h3 class="section-title">タテのカギ</h3>
+          <ul id="downClues" class="clue-list"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- プレイ用：カギ／盤面文字入力モーダル -->
+<div id="wordInputModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="wordModalTitle">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 id="wordModalTitle" class="modal-title">ヨコ 1番</h3>
+      <button id="btnCloseWordModal" class="modal-close" type="button" aria-label="閉じる">×</button>
+    </div>
+    <div id="wordModalDirTabs" class="modal-dir-tabs" style="display:none;"></div>
+    <div id="wordModalClue" class="modal-clue-box"></div>
+    <div id="wordModalBoxes" class="modal-letter-boxes"></div>
+    <input id="wordModalInput" class="modal-input" type="text" autocomplete="off" />
+    <div style="font-size:0.76rem; color:var(--muted);">
+      ※全角・半角スペースや「_」を入力した位置は現在の文字を維持します。
+    </div>
+    <div class="modal-actions">
+      <button id="btnClearWordModal" type="button">この単語を消す</button>
+      <button id="btnCancelWordModal" type="button">キャンセル</button>
+      <button id="btnApplyWordModal" class="btn-primary" type="button">盤面に反映</button>
+    </div>
+  </div>
+</div>
+
+<!-- プレイ終了：スコア（タイム）共有＆画像保存モーダル -->
+<div id="completionModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="completionModalTitle">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 id="completionModalTitle" class="modal-title">クロスワード クリア！</h3>
+      <button id="btnCloseCompletionModal" class="modal-close" type="button" aria-label="閉じる">×</button>
+    </div>
+
+    <div id="shareCardArea" class="share-card">
+      <span class="share-card-badge">CROSSWORD CLEAR</span>
+      <p id="shareCardTitle" class="share-card-title">クロスワード パズル 達成記録</p>
+      <div id="shareCardTime" class="share-card-time">00:00.0</div>
+      <div id="shareCardMeta" class="share-card-meta"></div>
+      <div id="shareCardMiniGrid" class="share-mini-grid"></div>
+    </div>
+
+    <div class="share-buttons-grid">
+      <button id="btnSaveScoreImage" class="btn-success" type="button">結果画像を保存</button>
+      <button id="btnCopyScoreText" type="button">結果をコピー</button>
+      <button id="btnShareX" class="btn-x" type="button">X (Twitter) で共有</button>
+      <button id="btnShareLine" class="btn-line" type="button">LINE で共有</button>
+    </div>
+
+    <div class="modal-actions">
+      <button id="btnDoneCompletionModal" type="button">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================================================================= -->
+<!-- Web Worker スクリプト（再帰探索 ＋ 数理最適化エンジン）                    -->
+<!-- ======================================================================= -->
+<script id="worker-script" type="javascript/worker">
+"use strict";
+
+function countChars(str) {
+  const map = Object.create(null);
+  for (const ch of str) {
+    map[ch] = (map[ch] || 0) + 1;
+  }
+  return map;
+}
+
+function evaluatePlacement(grid, cellDir, size, word, row, col, dir, placedCount) {
+  const len = word.length;
+  const dr = dir === 'V' ? 1 : 0;
+  const dc = dir === 'H' ? 1 : 0;
+  const dirBit = dir === 'H' ? 1 : 2;
+
+  const endR = row + dr * (len - 1);
+  const endC = col + dc * (len - 1);
+  if (row < 0 || col < 0 || endR >= size || endC >= size) return null;
+
+  const preR = row - dr, preC = col - dc;
+  if (preR >= 0 && preC >= 0 && grid[preR][preC] !== null) return null;
+
+  const postR = endR + dr, postC = endC + dc;
+  if (postR < size && postC < size && grid[postR][postC] !== null) return null;
+
+  let intersections = 0;
+  let newCells = 0;
+
+  for (let i = 0; i < len; i++) {
+    const r = row + dr * i;
+    const c = col + dc * i;
+    const ch = word[i];
+    const existing = grid[r][c];
+
+    if (existing !== null) {
+      if (existing !== ch) return null;
+      if ((cellDir[r][c] & dirBit) !== 0) return null;
+      intersections++;
+    } else {
+      const p1r = r + dc, p1c = c + dr;
+      const p2r = r - dc, p2c = c - dr;
+      if (p1r < size && p1c < size && grid[p1r][p1c] !== null) return null;
+      if (p2r >= 0 && p2c >= 0 && grid[p2r][p2c] !== null) return null;
+      newCells++;
+    }
+  }
+
+  if (placedCount > 0 && intersections === 0) return null;
+  if (newCells === 0) return null;
+
+  return { intersections, newCells };
+}
+
+function createBoardState(size) {
+  return {
+    size,
+    grid: Array.from({ length: size }, () => Array(size).fill(null)),
+    cellCount: Array.from({ length: size }, () => Array(size).fill(0)),
+    cellDir: Array.from({ length: size }, () => Array(size).fill(0)),
+    charFreq: Object.create(null),
+    placed: [],
+    usedIds: new Set()
+  };
+}
+
+function placeWord(state, item, row, col, dir) {
+  const dr = dir === 'V' ? 1 : 0;
+  const dc = dir === 'H' ? 1 : 0;
+  const dirBit = dir === 'H' ? 1 : 2;
+  const word = item.word;
+
+  for (let i = 0; i < word.length; i++) {
+    const r = row + dr * i;
+    const c = col + dc * i;
+    const ch = word[i];
+    if (state.cellCount[r][c] === 0) {
+      state.grid[r][c] = ch;
+      state.charFreq[ch] = (state.charFreq[ch] || 0) + 1;
+    }
+    state.cellCount[r][c]++;
+    state.cellDir[r][c] |= dirBit;
+  }
+
+  state.placed.push({
+    id: item.id,
+    word: item.word,
+    clue: item.clue,
+    genre: item.genre,
+    isPrimaryGenre: item.isPrimaryGenre,
+    row,
+    col,
+    dir
+  });
+  state.usedIds.add(item.id);
+}
+
+function removeLastWord(state) {
+  const p = state.placed.pop();
+  state.usedIds.delete(p.id);
+  const dr = p.dir === 'V' ? 1 : 0;
+  const dc = p.dir === 'H' ? 1 : 0;
+  const dirBit = p.dir === 'H' ? 1 : 2;
+
+  for (let i = 0; i < p.word.length; i++) {
+    const r = p.row + dr * i;
+    const c = p.col + dc * i;
+    const ch = p.word[i];
+    state.cellCount[r][c]--;
+    state.cellDir[r][c] &= ~dirBit;
+    if (state.cellCount[r][c] === 0) {
+      state.grid[r][c] = null;
+      state.charFreq[ch]--;
+      if (state.charFreq[ch] <= 0) delete state.charFreq[ch];
+    }
+  }
+}
+
+function computeObjectiveScore(state, neededCounts, targetWords) {
+  const { size, grid, cellCount, placed, charFreq } = state;
+  if (placed.length === 0) return -1e9;
+
+  let minR = size, maxR = -1, minC = size, maxC = -1;
+  let filledCells = 0;
+  let crossCells = 0;
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (grid[r][c] !== null) {
+        filledCells++;
+        if (cellCount[r][c] >= 2) crossCells++;
+        if (r < minR) minR = r;
+        if (r > maxR) maxR = r;
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+      }
+    }
+  }
+
+  const h = maxR - minR + 1;
+  const w = maxC - minC + 1;
+  const area = h * w;
+  const density = filledCells / area;
+  const aspectDiff = Math.abs(h - w);
+
+  let missingChars = 0;
+  let totalNeeded = 0;
+  for (const ch in neededCounts) {
+    const req = neededCounts[ch];
+    totalNeeded += req;
+    const have = charFreq[ch] || 0;
+    if (have < req) missingChars += (req - have);
+  }
+
+  const answerSatisfied = (totalNeeded === 0 || missingChars === 0);
+  let primaryCount = 0;
+  for (const p of placed) {
+    if (p.isPrimaryGenre) primaryCount++;
+  }
+
+  let score = 0;
+  score += answerSatisfied ? 5000 : -missingChars * 800;
+  score += crossCells * 65;
+  score += Math.min(placed.length, targetWords) * 35;
+  score += density * 180;
+  score -= aspectDiff * 12;
+  score += (primaryCount / placed.length) * 80;
+
+  return {
+    score,
+    answerSatisfied,
+    missingChars,
+    crossCells,
+    filledCells,
+    density,
+    width: w,
+    height: h,
+    minR,
+    minC,
+    maxR,
+    maxC
+  };
+}
+
+function cloneSnapshot(state, evalInfo) {
+  return {
+    placed: state.placed.map(p => ({ ...p })),
+    size: state.size,
+    evalInfo: { ...evalInfo }
+  };
+}
+
+function optimizeWordAssignment(snapshot, dictionary, neededCounts, targetWords) {
+  const size = snapshot.size;
+  const state = createBoardState(size);
+  for (const p of snapshot.placed) {
+    placeWord(state, p, p.row, p.col, p.dir);
+  }
+
+  const byLen = new Map();
+  for (const item of dictionary) {
+    if (!byLen.has(item.word.length)) byLen.set(item.word.length, []);
+    byLen.get(item.word.length).push(item);
+  }
+
+  let currentEval = computeObjectiveScore(state, neededCounts, targetWords);
+  let improved = true;
+  let passes = 0;
+
+  while (improved && passes < 4) {
+    improved = false;
+    passes++;
+
+    for (let idx = 0; idx < state.placed.length; idx++) {
+      const target = state.placed[idx];
+      const len = target.word.length;
+      const candidates = byLen.get(len);
+      if (!candidates || candidates.length <= 1) continue;
+      if (target.id === -1) continue;
+
+      const dr = target.dir === 'V' ? 1 : 0;
+      const dc = target.dir === 'H' ? 1 : 0;
+      const fixedConstraints = [];
+      for (let i = 0; i < len; i++) {
+        const r = target.row + dr * i;
+        const c = target.col + dc * i;
+        if (state.cellCount[r][c] >= 2) {
+          fixedConstraints.push([i, target.word[i]]);
+        }
+      }
+
+      const tempFreq = { ...state.charFreq };
+      for (let i = 0; i < len; i++) {
+        const r = target.row + dr * i;
+        const c = target.col + dc * i;
+        if (state.cellCount[r][c] === 1) {
+          const ch = target.word[i];
+          tempFreq[ch] = (tempFreq[ch] || 1) - 1;
+        }
+      }
+
+      let bestCand = null;
+      let bestScore = currentEval.score;
+
+      for (const cand of candidates) {
+        if (state.usedIds.has(cand.id)) continue;
+
+        let ok = true;
+        for (let k = 0; k < fixedConstraints.length; k++) {
+          const [pos, reqCh] = fixedConstraints[k];
+          if (cand.word[pos] !== reqCh) {
+            ok = false;
+            break;
+          }
+        }
+        if (!ok) continue;
+
+        let missing = 0;
+        const testFreq = { ...tempFreq };
+        for (let i = 0; i < len; i++) {
+          const r = target.row + dr * i;
+          const c = target.col + dc * i;
+          if (state.cellCount[r][c] === 1) {
+            const ch = cand.word[i];
+            testFreq[ch] = (testFreq[ch] || 0) + 1;
+          }
+        }
+        for (const ch in neededCounts) {
+          const have = testFreq[ch] || 0;
+          if (have < neededCounts[ch]) missing += (neededCounts[ch] - have);
+        }
+
+        const totalNeeded = Object.keys(neededCounts).length;
+        const satBonus = (totalNeeded === 0 || missing === 0) ? 5000 : -missing * 800;
+        const oldSatBonus = currentEval.answerSatisfied ? 5000 : -currentEval.missingChars * 800;
+        const genreDelta = ((cand.isPrimaryGenre ? 1 : 0) - (target.isPrimaryGenre ? 1 : 0)) * (80 / state.placed.length);
+        const estimatedScore = currentEval.score - oldSatBonus + satBonus + genreDelta;
+
+        if (estimatedScore > bestScore + 1e-6) {
+          bestScore = estimatedScore;
+          bestCand = cand;
+        }
+      }
+
+      if (bestCand) {
+        state.usedIds.delete(target.id);
+        state.usedIds.add(bestCand.id);
+        for (let i = 0; i < len; i++) {
+          const r = target.row + dr * i;
+          const c = target.col + dc * i;
+          if (state.cellCount[r][c] === 1) {
+            const oldCh = target.word[i];
+            const newCh = bestCand.word[i];
+            state.charFreq[oldCh]--;
+            if (state.charFreq[oldCh] <= 0) delete state.charFreq[oldCh];
+            state.grid[r][c] = newCh;
+            state.charFreq[newCh] = (state.charFreq[newCh] || 0) + 1;
+          }
+        }
+        target.id = bestCand.id;
+        target.word = bestCand.word;
+        target.clue = bestCand.clue;
+        target.genre = bestCand.genre;
+        target.isPrimaryGenre = bestCand.isPrimaryGenre;
+
+        currentEval = computeObjectiveScore(state, neededCounts, targetWords);
+        improved = true;
+      }
+    }
+  }
+
+  return cloneSnapshot(state, currentEval);
+}
+
+function optimizeDoubleFrames(snapshot, answer) {
+  if (!answer || answer.length === 0) return { success: true, frames: [] };
+
+  const size = snapshot.size;
+  const grid = Array.from({ length: size }, () => Array(size).fill(null));
+  const cellWords = Array.from({ length: size }, () => Array.from({ length: size }, () => []));
+
+  snapshot.placed.forEach((p, wIdx) => {
+    const dr = p.dir === 'V' ? 1 : 0;
+    const dc = p.dir === 'H' ? 1 : 0;
+    for (let i = 0; i < p.word.length; i++) {
+      const r = p.row + dr * i;
+      const c = p.col + dc * i;
+      grid[r][c] = p.word[i];
+      cellWords[r][c].push(wIdx);
+    }
+  });
+
+  const m = answer.length;
+  const candidatesByPos = [];
+  for (let k = 0; k < m; k++) {
+    const ch = answer[k];
+    const list = [];
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (grid[r][c] === ch) {
+          list.push({ r, c, key: r * size + c, words: cellWords[r][c] });
+        }
+      }
+    }
+    if (list.length === 0) {
+      return { success: false, frames: [] };
+    }
+    candidatesByPos.push(list);
+  }
+
+  const order = Array.from({ length: m }, (_, i) => i)
+    .sort((a, b) => candidatesByPos[a].length - candidatesByPos[b].length);
+
+  const usedKey = new Set();
+  const assignment = new Array(m);
+  let bestAssignment = null;
+  let bestObj = -Infinity;
+  let nodes = 0;
+  const MAX_NODES = 12000;
+
+  function evaluateAssignment(arr) {
+    let minDist = Infinity;
+    let sumDist = 0;
+    let adjPenalty = 0;
+    const coveredWords = new Set();
+
+    for (let i = 0; i < m; i++) {
+      for (const wId of arr[i].words) coveredWords.add(wId);
+      for (let j = i + 1; j < m; j++) {
+        const d = Math.abs(arr[i].r - arr[j].r) + Math.abs(arr[i].c - arr[j].c);
+        if (d < minDist) minDist = d;
+        sumDist += d;
+        if (j === i + 1 && d === 1) adjPenalty += 12;
+      }
+    }
+    if (m <= 1) minDist = 0;
+    const avgDist = m > 1 ? sumDist / ((m * (m - 1)) / 2) : 0;
+    return minDist * 22 + avgDist * 4 + coveredWords.size * 10 - adjPenalty;
+  }
+
+  function dfs(depth) {
+    if (nodes > MAX_NODES) return;
+    nodes++;
+
+    if (depth === m) {
+      const obj = evaluateAssignment(assignment);
+      if (obj > bestObj) {
+        bestObj = obj;
+        bestAssignment = assignment.slice();
+      }
+      return;
+    }
+
+    const pos = order[depth];
+    const cands = candidatesByPos[pos];
+
+    let sortedCands = cands;
+    if (depth > 0 && cands.length > 1) {
+      sortedCands = cands.slice().sort((a, b) => {
+        let minA = Infinity, minB = Infinity;
+        for (let i = 0; i < depth; i++) {
+          const chosen = assignment[order[i]];
+          const da = Math.abs(a.r - chosen.r) + Math.abs(a.c - chosen.c);
+          const db = Math.abs(b.r - chosen.r) + Math.abs(b.c - chosen.c);
+          if (da < minA) minA = da;
+          if (db < minB) minB = db;
+        }
+        return minB - minA;
+      });
+    }
+
+    for (let i = 0; i < sortedCands.length; i++) {
+      const cand = sortedCands[i];
+      if (usedKey.has(cand.key)) continue;
+      usedKey.add(cand.key);
+      assignment[pos] = cand;
+      dfs(depth + 1);
+      usedKey.delete(cand.key);
+    }
+  }
+
+  dfs(0);
+
+  if (!bestAssignment) return { success: false, frames: [] };
+
+  const frames = bestAssignment.map((cell, idx) => ({
+    index: idx,
+    label: idx < 26 ? String.fromCharCode(65 + idx) : String(idx + 1),
+    char: answer[idx],
+    row: cell.r,
+    col: cell.c
+  }));
+
+  return { success: true, frames, score: bestObj };
+}
+
+self.onmessage = function (e) {
+  const {
+    dictionary,
+    gridSize,
+    targetWords,
+    answer,
+    answerMode,
+    timeLimitMs
+  } = e.data;
+
+  const startTime = Date.now();
+  const deadline = startTime + timeLimitMs;
+
+  const neededCounts = (answerMode === 'double' && answer) ? countChars(answer) : Object.create(null);
+
+  const charIndex = Object.create(null);
+  for (let i = 0; i < dictionary.length; i++) {
+    const w = dictionary[i].word;
+    for (let p = 0; p < w.length; p++) {
+      const ch = w[p];
+      if (!charIndex[ch]) charIndex[ch] = [];
+      charIndex[ch].push({ dictIdx: i, pos: p });
+    }
+  }
+
+  let totalNodes = 0;
+  let restarts = 0;
+  let bestSnapshot = null;
+  let lastProgressAt = 0;
+
+  function findCandidates(state, missingMap) {
+    const { size, grid, cellDir, placed, usedIds } = state;
+    const candidates = [];
+    const seenPlacement = new Set();
+
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const ch = grid[r][c];
+        if (ch === null) continue;
+
+        const dirMask = cellDir[r][c];
+        if (dirMask === 3) continue;
+
+        const targetDir = (dirMask === 1) ? 'V' : 'H';
+        const entries = charIndex[ch];
+        if (!entries) continue;
+
+        const step = entries.length > 120 ? Math.floor(entries.length / 100) : 1;
+        const offset = step > 1 ? Math.floor(Math.random() * step) : 0;
+
+        for (let k = offset; k < entries.length; k += step) {
+          const { dictIdx, pos } = entries[k];
+          const item = dictionary[dictIdx];
+          if (usedIds.has(item.id)) continue;
+
+          const startR = targetDir === 'V' ? r - pos : r;
+          const startC = targetDir === 'H' ? c - pos : c;
+          const pKey = `${item.id}_${startR}_${startC}_${targetDir}`;
+          if (seenPlacement.has(pKey)) continue;
+
+          const check = evaluatePlacement(grid, cellDir, size, item.word, startR, startC, targetDir, placed.length);
+          if (!check) continue;
+          seenPlacement.add(pKey);
+
+          let newNeedHit = 0;
+          if (missingMap) {
+            const dr = targetDir === 'V' ? 1 : 0;
+            const dc = targetDir === 'H' ? 1 : 0;
+            const localAdded = Object.create(null);
+            for (let i = 0; i < item.word.length; i++) {
+              const nr = startR + dr * i;
+              const nc = startC + dc * i;
+              if (grid[nr][nc] === null) {
+                const nch = item.word[i];
+                const rem = (missingMap[nch] || 0) - (localAdded[nch] || 0);
+                if (rem > 0) {
+                  newNeedHit++;
+                  localAdded[nch] = (localAdded[nch] || 0) + 1;
+                }
+              }
+            }
+          }
+
+          const mid = (size - 1) / 2;
+          const centerDist = Math.abs(startR - mid) + Math.abs(startC - mid);
+
+          const hScore =
+            newNeedHit * 350 +
+            check.intersections * 55 +
+            item.word.length * 6 +
+            (item.isPrimaryGenre ? 25 : 0) -
+            centerDist * 2.5 +
+            Math.random() * 14;
+
+          candidates.push({ item, row: startR, col: startC, dir: targetDir, hScore, newNeedHit });
+        }
+      }
+    }
+
+    candidates.sort((a, b) => b.hScore - a.hScore);
+    return candidates;
+  }
+
+  function getMissingMap(state) {
+    let hasMissing = false;
+    const map = Object.create(null);
+    for (const ch in neededCounts) {
+      const diff = neededCounts[ch] - (state.charFreq[ch] || 0);
+      if (diff > 0) {
+        map[ch] = diff;
+        hasMissing = true;
+      }
+    }
+    return hasMissing ? map : null;
+  }
+
+  function backtrack(state, depth, maxDepth, branchBudget) {
+    totalNodes++;
+    if (Date.now() > deadline || branchBudget.nodes > branchBudget.limit) return;
+    branchBudget.nodes++;
+
+    const evalInfo = computeObjectiveScore(state, neededCounts, targetWords);
+    if (!bestSnapshot || evalInfo.score > bestSnapshot.evalInfo.score) {
+      bestSnapshot = cloneSnapshot(state, evalInfo);
+    }
+
+    if (depth >= maxDepth) return;
+
+    const missingMap = getMissingMap(state);
+    const candidates = findCandidates(state, missingMap);
+    if (candidates.length === 0) return;
+
+    const branchWidth = depth < 3 ? 4 : (depth < 7 ? 3 : 2);
+    const limit = Math.min(candidates.length, branchWidth);
+
+    for (let i = 0; i < limit; i++) {
+      if (Date.now() > deadline || branchBudget.nodes > branchBudget.limit) break;
+      const cand = candidates[i];
+      placeWord(state, cand.item, cand.row, cand.col, cand.dir);
+      backtrack(state, depth + 1, maxDepth, branchBudget);
+      removeLastWord(state);
+    }
+  }
+
+  const seedCandidates = dictionary.map(item => {
+    let needHits = 0;
+    const seenNeed = Object.create(null);
+    for (const ch of item.word) {
+      const rem = (neededCounts[ch] || 0) - (seenNeed[ch] || 0);
+      if (rem > 0) {
+        needHits++;
+        seenNeed[ch] = (seenNeed[ch] || 0) + 1;
+      }
+    }
+    let connectivity = 0;
+    for (const ch of item.word) {
+      connectivity += Math.min((charIndex[ch] ? charIndex[ch].length : 0), 25);
+    }
+    return {
+      item,
+      score: needHits * 200 + connectivity + item.word.length * 8 + (item.isPrimaryGenre ? 40 : 0)
+    };
+  }).sort((a, b) => b.score - a.score);
+
+  let fixedSeedItem = null;
+  if (answerMode === 'seed' && answer) {
+    const exact = dictionary.find(d => d.word === answer);
+    fixedSeedItem = exact || {
+      id: -1,
+      word: answer,
+      clue: '【指定された答え（テーマ語）】',
+      genre: '指定語',
+      isPrimaryGenre: true
+    };
+  }
+
+  while (Date.now() < deadline) {
+    restarts++;
+    const state = createBoardState(gridSize);
+
+    let firstItem;
+    if (fixedSeedItem) {
+      firstItem = fixedSeedItem;
+    } else {
+      const poolSize = Math.min(seedCandidates.length, 30);
+      const pickIdx = restarts === 1 ? 0 : Math.floor(Math.random() * poolSize);
+      firstItem = seedCandidates[pickIdx].item;
+    }
+
+    const dir = (restarts % 2 === 1) ? 'H' : 'V';
+    const startR = dir === 'H' ? Math.floor(gridSize / 2) : Math.floor((gridSize - firstItem.word.length) / 2);
+    const startC = dir === 'H' ? Math.floor((gridSize - firstItem.word.length) / 2) : Math.floor(gridSize / 2);
+
+    if (startR >= 0 && startC >= 0 &&
+        startR + (dir === 'V' ? firstItem.word.length - 1 : 0) < gridSize &&
+        startC + (dir === 'H' ? firstItem.word.length - 1 : 0) < gridSize) {
+      placeWord(state, firstItem, startR, startC, dir);
+      backtrack(state, 1, targetWords, { nodes: 0, limit: 220 });
+    }
+
+    const now = Date.now();
+    if (now - lastProgressAt > 120) {
+      lastProgressAt = now;
+      const pct = Math.min(92, Math.round(((now - startTime) / timeLimitMs) * 92));
+      self.postMessage({
+        type: 'progress',
+        pct,
+        label: `再帰探索中... (${restarts}周目 / ${totalNodes.toLocaleString()}ノード)`
+      });
+    }
+  }
+
+  if (!bestSnapshot) {
+    self.postMessage({
+      type: 'error',
+      message: '盤面を生成できませんでした。\n原因：選択された単語同士で交差できる組み合わせが見つかりませんでした。\n対処法：選択するジャンルを増やすか、盤面サイズを大きくして再度お試しください。'
+    });
+    return;
+  }
+
+  self.postMessage({ type: 'progress', pct: 95, label: '数理最適化（語彙割当の厳密改善）を実行中...' });
+  bestSnapshot = optimizeWordAssignment(bestSnapshot, dictionary, neededCounts, targetWords);
+
+  let doubleFrames = [];
+  let doubleFrameSuccess = true;
+  if (answerMode === 'double' && answer) {
+    self.postMessage({ type: 'progress', pct: 98, label: '二重枠の最適分散配置を計算中...' });
+    const dfResult = optimizeDoubleFrames(bestSnapshot, answer);
+    doubleFrames = dfResult.frames;
+    doubleFrameSuccess = dfResult.success;
+  }
+
+  const { minR, minC, maxR, maxC } = bestSnapshot.evalInfo;
+  const rows = maxR - minR + 1;
+  const cols = maxC - minC + 1;
+  const finalGrid = Array.from({ length: rows }, () => Array(cols).fill(null));
+
+  const shiftedPlaced = bestSnapshot.placed.map(p => ({
+    ...p,
+    row: p.row - minR,
+    col: p.col - minC
+  }));
+
+  shiftedPlaced.forEach(p => {
+    const dr = p.dir === 'V' ? 1 : 0;
+    const dc = p.dir === 'H' ? 1 : 0;
+    for (let i = 0; i < p.word.length; i++) {
+      finalGrid[p.row + dr * i][p.col + dc * i] = p.word[i];
+    }
+  });
+
+  const shiftedFrames = doubleFrames.map(f => ({
+    ...f,
+    row: f.row - minR,
+    col: f.col - minC
+  }));
+
+  const startMapH = new Map();
+  const startMapV = new Map();
+  shiftedPlaced.forEach(p => {
+    const key = `${p.row},${p.col}`;
+    if (p.dir === 'H') startMapH.set(key, p);
+    else startMapV.set(key, p);
+  });
+
+  const numbersGrid = Array.from({ length: rows }, () => Array(cols).fill(0));
+  const acrossClues = [];
+  const downClues = [];
+  let clueNum = 1;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const key = `${r},${c}`;
+      const hWord = startMapH.get(key);
+      const vWord = startMapV.get(key);
+      if (hWord || vWord) {
+        numbersGrid[r][c] = clueNum;
+        if (hWord) acrossClues.push({ num: clueNum, ...hWord });
+        if (vWord) downClues.push({ num: clueNum, ...vWord });
+        clueNum++;
+      }
+    }
+  }
+
+  self.postMessage({
+    type: 'done',
+    result: {
+      rows,
+      cols,
+      grid: finalGrid,
+      numbersGrid,
+      acrossClues,
+      downClues,
+      doubleFrames: shiftedFrames,
+      doubleFrameSuccess,
+      answer,
+      answerMode,
+      stats: {
+        wordCount: shiftedPlaced.length,
+        crossCells: bestSnapshot.evalInfo.crossCells,
+        density: Math.round(bestSnapshot.evalInfo.density * 100),
+        score: Math.round(bestSnapshot.evalInfo.score),
+        nodes: totalNodes,
+        restarts,
+        elapsedMs: Date.now() - startTime,
+        answerSatisfied: answerMode === 'double' ? doubleFrameSuccess : true
+      }
+    }
+  });
+};
+</script>
+
+<!-- ======================================================================= -->
+<!-- フロントエンド制御スクリプト（ファイル読込・UI・描画・出力）                -->
+<!-- ======================================================================= -->
+<script>
+(() => {
+  "use strict";
+
+  const SAVED_PUZZLES_STORAGE_KEY = 'crossword_studio_saved_puzzles_v1';
+
+  // 状態管理
+  let rawRows = []; // [{ rawWord, clue, category, genre, theme, pathKey, displayGenre }]
+  let genreTreeRoot = null;
+  let treeNodesByKey = new Map(); // pathKey -> node
+  let currentResult = null;
+  let viewMode = 'answer'; // 'answer' | 'problem' | 'play'
+  let activeWorker = null;
+  let activeHighlightCells = new Set();
+
+  // プレイモード状態管理（タイマー・クリア判定・モーダル）
+  let playTimerInterval = null;
+  let playStartTime = 0;
+  let playElapsedMs = 0;
+  let playCompleted = false;
+  let modalClueOptions = []; // [{ clueObj, dirLabel }]
+  let activeModalClueIdx = 0;
+  let activePlayLinkUrl = '';
+  let deferredInstallPrompt = null;
+
+  // DOM要素
+  const el = {
+    dropZone: document.getElementById('dropZone'),
+    fileInput: document.getElementById('fileInput'),
+    fileStatus: document.getElementById('fileStatus'),
+    btnLoadSample: document.getElementById('btnLoadSample'),
+    btnDownloadTemplate: document.getElementById('btnDownloadTemplate'),
+    puzzleTitleInput: document.getElementById('puzzleTitleInput'),
+    puzzleTitleDisplay: document.getElementById('puzzleTitleDisplay'),
+    genreTreeBox: document.getElementById('genreTreeBox'),
+    genreTreeSummary: document.getElementById('genreTreeSummary'),
+    btnTreeCheckAll: document.getElementById('btnTreeCheckAll'),
+    btnTreeUncheckAll: document.getElementById('btnTreeUncheckAll'),
+    btnTreeExpandAll: document.getElementById('btnTreeExpandAll'),
+    btnTreeCollapseAll: document.getElementById('btnTreeCollapseAll'),
+    answerInput: document.getElementById('answerInput'),
+    answerMode: document.getElementById('answerMode'),
+    gridSize: document.getElementById('gridSize'),
+    targetWords: document.getElementById('targetWords'),
+    timeLimit: document.getElementById('timeLimit'),
+    optKatakana: document.getElementById('optKatakana'),
+    optSmallKana: document.getElementById('optSmallKana'),
+    optFallbackGenre: document.getElementById('optFallbackGenre'),
+    btnGenerate: document.getElementById('btnGenerate'),
+    btnCancel: document.getElementById('btnCancel'),
+    progressWrap: document.getElementById('progressWrap'),
+    progressFill: document.getElementById('progressFill'),
+    progressLabel: document.getElementById('progressLabel'),
+    progressPct: document.getElementById('progressPct'),
+    btnSavePuzzle: document.getElementById('btnSavePuzzle'),
+    btnSavePuzzleToolbar: document.getElementById('btnSavePuzzleToolbar'),
+    btnImportJson: document.getElementById('btnImportJson'),
+    jsonFileInput: document.getElementById('jsonFileInput'),
+    savedPuzzleSelect: document.getElementById('savedPuzzleSelect'),
+    btnLoadSavedPuzzle: document.getElementById('btnLoadSavedPuzzle'),
+    btnDeleteSavedPuzzle: document.getElementById('btnDeleteSavedPuzzle'),
+    tabAnswer: document.getElementById('tabAnswer'),
+    tabProblem: document.getElementById('tabProblem'),
+    tabPlay: document.getElementById('tabPlay'),
+    playTimerBadge: document.getElementById('playTimerBadge'),
+    playTimerText: document.getElementById('playTimerText'),
+    btnCheckPlay: document.getElementById('btnCheckPlay'),
+    btnCreatePlayLink: document.getElementById('btnCreatePlayLink'),
+    playLinkBar: document.getElementById('playLinkBar'),
+    playLinkInput: document.getElementById('playLinkInput'),
+    btnCopyPlayLink: document.getElementById('btnCopyPlayLink'),
+    btnOpenPlayLink: document.getElementById('btnOpenPlayLink'),
+    btnClosePlayLinkBar: document.getElementById('btnClosePlayLinkBar'),
+    btnInstallPwa: document.getElementById('btnInstallPwa'),
+    btnExitSharedPlay: document.getElementById('btnExitSharedPlay'),
+    btnExportPdf: document.getElementById('btnExportPdf'),
+    btnExportJpg: document.getElementById('btnExportJpg'),
+    btnExportWebp: document.getElementById('btnExportWebp'),
+    btnExportCsv: document.getElementById('btnExportCsv'),
+    btnExportXlsx: document.getElementById('btnExportXlsx'),
+    btnExportJson: document.getElementById('btnExportJson'),
+    btnPrint: document.getElementById('btnPrint'),
+    noticeBox: document.getElementById('noticeBox'),
+    statsBar: document.getElementById('statsBar'),
+    boardContainer: document.getElementById('boardContainer'),
+    cluesPanel: document.getElementById('cluesPanel'),
+    acrossClues: document.getElementById('acrossClues'),
+    downClues: document.getElementById('downClues'),
+    // 文字入力モーダル
+    wordInputModal: document.getElementById('wordInputModal'),
+    wordModalTitle: document.getElementById('wordModalTitle'),
+    wordModalDirTabs: document.getElementById('wordModalDirTabs'),
+    wordModalClue: document.getElementById('wordModalClue'),
+    wordModalBoxes: document.getElementById('wordModalBoxes'),
+    wordModalInput: document.getElementById('wordModalInput'),
+    btnCloseWordModal: document.getElementById('btnCloseWordModal'),
+    btnClearWordModal: document.getElementById('btnClearWordModal'),
+    btnCancelWordModal: document.getElementById('btnCancelWordModal'),
+    btnApplyWordModal: document.getElementById('btnApplyWordModal'),
+    // クリアモーダル
+    completionModal: document.getElementById('completionModal'),
+    btnCloseCompletionModal: document.getElementById('btnCloseCompletionModal'),
+    btnDoneCompletionModal: document.getElementById('btnDoneCompletionModal'),
+    shareCardArea: document.getElementById('shareCardArea'),
+    shareCardTitle: document.getElementById('shareCardTitle'),
+    shareCardTime: document.getElementById('shareCardTime'),
+    shareCardMeta: document.getElementById('shareCardMeta'),
+    shareCardMiniGrid: document.getElementById('shareCardMiniGrid'),
+    btnSaveScoreImage: document.getElementById('btnSaveScoreImage'),
+    btnCopyScoreText: document.getElementById('btnCopyScoreText'),
+    btnShareX: document.getElementById('btnShareX'),
+    btnShareLine: document.getElementById('btnShareLine')
+  };
+
+  const SMALL_TO_LARGE = {
+    'ァ': 'ア', 'ィ': 'イ', 'ゥ': 'ウ', 'ェ': 'エ', 'ォ': 'オ',
+    'ッ': 'ツ', 'ャ': 'ヤ', 'ュ': 'ユ', 'ョ': 'ヨ', 'ヮ': 'ワ',
+    'ヵ': 'カ', 'ヶ': 'ケ',
+    'ぁ': 'あ', 'ぃ': 'い', 'ぅ': 'う', 'ぇ': 'え', 'ぉ': 'お',
+    'っ': 'つ', 'ゃ': 'や', 'ゅ': 'ゆ', 'ょ': 'よ', 'ゎ': 'わ'
+  };
+
+  function normalizeText(str, toKatakana, unifySmall) {
+    if (!str) return '';
+    let s = String(str).trim().replace(/[\s\u3000・･\-−‐]/g, '');
+    if (toKatakana) {
+      s = s.replace(/[\u3041-\u3096]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+    }
+    if (unifySmall) {
+      s = s.replace(/[ァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎ]/g, ch => SMALL_TO_LARGE[ch] || ch);
+    }
+    return s.toUpperCase();
+  }
+
+  function normalizeSingleChar(ch, toKatakana, unifySmall) {
+    if (!ch || /[\s\u3000_]/.test(ch)) return '';
+    return normalizeText(ch, toKatakana, unifySmall);
+  }
+
+  function parseDelimitedText(text, delimiter) {
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          field += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === delimiter) {
+          row.push(field);
+          field = '';
+        } else if (ch === '\r') {
+          if (text[i + 1] === '\n') i++;
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = '';
+        } else if (ch === '\n') {
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = '';
+        } else {
+          field += ch;
+        }
+      }
+    }
+    if (field.length > 0 || row.length > 0) {
+      row.push(field);
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  function decodeTextBuffer(buffer) {
+    try {
+      const dec = new TextDecoder('utf-8', { fatal: true });
+      return dec.decode(buffer).replace(/^\uFEFF/, '');
+    } catch {
+      const dec = new TextDecoder('shift-jis');
+      return dec.decode(buffer);
+    }
+  }
+
+  // ヘッダー列の自動認識（カテゴリー/大分類、ジャンル/中分類、テーマ/小分類対応）
+  function detectColumns(headerRow) {
+    const norm = headerRow.map(h => String(h || '').trim().toLowerCase());
+    let wordCol = -1, clueCol = -1;
+    let catCol = -1, genreCol = -1, themeCol = -1;
+
+    // 完全一致を優先
+    norm.forEach((h, i) => {
+      if (wordCol === -1 && /^(ワード|単語|語句|ことば|word|term)$/.test(h)) wordCol = i;
+      if (clueCol === -1 && /^(ヒント|カギ|鍵|説明|clue|hint)$/.test(h)) clueCol = i;
+      if (catCol === -1 && /^(カテゴリー|カテゴリ|大分類|category|major)$/.test(h)) catCol = i;
+      if (genreCol === -1 && /^(ジャンル|分野|中分類|genre|field|middle)$/.test(h)) genreCol = i;
+      if (themeCol === -1 && /^(テーマ|小分類|theme|sub|minor)$/.test(h)) themeCol = i;
+    });
+
+    // 部分一致フォールバック
+    norm.forEach((h, i) => {
+      if (wordCol === -1 && (h.includes('ワード') || h.includes('単語'))) wordCol = i;
+      if (clueCol === -1 && (h.includes('ヒント') || h.includes('カギ'))) clueCol = i;
+      if (catCol === -1 && (h.includes('カテゴリ') || h.includes('大分類'))) catCol = i;
+      if (genreCol === -1 && (h.includes('ジャンル') || h.includes('分野') || h.includes('中分類'))) genreCol = i;
+      if (themeCol === -1 && (h.includes('テーマ') || h.includes('小分類'))) themeCol = i;
+    });
+
+    return { wordCol, clueCol, catCol, genreCol, themeCol };
+  }
+
+  function loadTableRows(table, sourceName) {
+    if (!table || table.length < 2) {
+      showFileStatus(
+        false,
+        '【読込エラー】データ行が見つかりません。\n1行目にヘッダー、2行目以降に単語データを記載したファイルを指定してください。'
+      );
+      return;
+    }
+
+    const header = table[0];
+    const { wordCol, clueCol, catCol, genreCol, themeCol } = detectColumns(header);
+
+    if (wordCol === -1 || clueCol === -1) {
+      const missingCols = [];
+      if (wordCol === -1) missingCols.push('「ワード」または「単語」');
+      if (clueCol === -1) missingCols.push('「ヒント」または「カギ」');
+      showFileStatus(
+        false,
+        `【ヘッダー認識エラー】必須列（${missingCols.join('・')}）が見つかりませんでした。\n` +
+        `検出されたヘッダー: [${header.filter(Boolean).join(', ') || 'なし'}]\n` +
+        `対処法：1行目の列名を確認するか、テンプレートCSVを参考に修正してください。`
+      );
+      return;
+    }
+
+    const parsed = [];
+    for (let r = 1; r < table.length; r++) {
+      const row = table[r];
+      if (!row || row.length === 0) continue;
+      const w = String(row[wordCol] ?? '').trim();
+      const c = String(row[clueCol] ?? '').trim();
+      if (!w) continue;
+
+      const cat = catCol !== -1 ? String(row[catCol] ?? '').trim() : '';
+      const gen = genreCol !== -1 ? String(row[genreCol] ?? '').trim() : '';
+      const thm = themeCol !== -1 ? String(row[themeCol] ?? '').trim() : '';
+
+      // 未記載の階層は無視し、存在する階層のみでパスを構築
+      const levels = [cat, gen, thm].filter(v => v.length > 0);
+      if (levels.length === 0) levels.push('未分類');
+
+      parsed.push({
+        rawWord: w,
+        clue: c || '（ヒント未設定）',
+        category: cat,
+        genre: gen,
+        theme: thm,
+        levels,
+        pathKey: levels.join('\u001F'),
+        displayGenre: levels.join(' / ')
+      });
+    }
+
+    if (parsed.length === 0) {
+      showFileStatus(
+        false,
+        '【データ不足エラー】有効な単語データが0件でした。\n単語列が空でない行が1件以上必要です。'
+      );
+      return;
+    }
+
+    rawRows = parsed;
+    buildAndRenderGenreTree();
+
+    const hierarchyInfo = [];
+    if (catCol !== -1) hierarchyInfo.push(`大分類:「${header[catCol]}」`);
+    if (genreCol !== -1) hierarchyInfo.push(`中分類:「${header[genreCol]}」`);
+    if (themeCol !== -1) hierarchyInfo.push(`小分類:「${header[themeCol]}」`);
+    const hierarchyText = hierarchyInfo.length > 0 ? hierarchyInfo.join(' / ') : '分類列なし（すべて未分類扱い）';
+
+    showFileStatus(
+      true,
+      `読込成功: ${sourceName}（${parsed.length}件）\n` +
+      `単語:「${header[wordCol]}」 / ヒント:「${header[clueCol]}」\n` +
+      `分類列: ${hierarchyText}`
+    );
+    el.btnGenerate.disabled = false;
+    hideNotice();
+  }
+
+  // ツリーデータ構造の構築
+  function buildAndRenderGenreTree() {
+    treeNodesByKey.clear();
+    genreTreeRoot = { key: '__ROOT__', label: 'ROOT', depth: -1, count: 0, children: new Map(), parent: null };
+
+    for (const row of rawRows) {
+      let curr = genreTreeRoot;
+      curr.count++;
+      let keyAcc = '';
+
+      for (let d = 0; d < row.levels.length; d++) {
+        const name = row.levels[d];
+        keyAcc = d === 0 ? name : `${keyAcc}\u001F${name}`;
+        if (!curr.children.has(name)) {
+          const node = {
+            key: keyAcc,
+            label: name,
+            depth: d,
+            count: 0,
+            children: new Map(),
+            parent: curr,
+            checked: true,
+            expanded: false,
+            checkboxEl: null,
+            childrenEl: null,
+            toggleEl: null
+          };
+          curr.children.set(name, node);
+          treeNodesByKey.set(keyAcc, node);
+        }
+        curr = curr.children.get(name);
+        curr.count++;
+      }
+    }
+
+    el.genreTreeBox.innerHTML = '';
+    const topNodes = Array.from(genreTreeRoot.children.values()).sort((a, b) => b.count - a.count);
+    topNodes.forEach(node => {
+      el.genreTreeBox.appendChild(createTreeNodeElement(node));
+    });
+
+    el.btnTreeCheckAll.disabled = false;
+    el.btnTreeUncheckAll.disabled = false;
+    el.btnTreeExpandAll.disabled = false;
+    el.btnTreeCollapseAll.disabled = false;
+    updateTreeSummary();
+  }
+
+  function createTreeNodeElement(node) {
+    const wrap = document.createElement('div');
+    wrap.className = 'tree-node';
+
+    const row = document.createElement('div');
+    row.className = 'tree-row';
+
+    const hasChildren = node.children.size > 0;
+    if (hasChildren) {
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'tree-toggle';
+      toggle.textContent = node.expanded ? '▼' : '▶';
+      toggle.title = '階層を開閉';
+      toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setNodeExpanded(node, !node.expanded);
+      });
+      node.toggleEl = toggle;
+      row.appendChild(toggle);
+    } else {
+      const spacer = document.createElement('span');
+      spacer.className = 'tree-toggle-spacer';
+      row.appendChild(spacer);
+    }
+
+    const label = document.createElement('label');
+    label.className = 'tree-label';
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = node.checked;
+    cb.addEventListener('change', () => {
+      const isChecked = cb.checked;
+      setNodeCheckedRecursive(node, isChecked);
+      if (isChecked && hasChildren) {
+        setNodeExpanded(node, true);
+      }
+      updateAncestorsState(node.parent);
+      updateTreeSummary();
+    });
+    node.checkboxEl = cb;
+
+    const textSpan = document.createElement('span');
+    textSpan.className = 'tree-label-text';
+    textSpan.textContent = node.label;
+    textSpan.title = node.label;
+
+    const countSpan = document.createElement('span');
+    countSpan.className = 'tree-count';
+    countSpan.textContent = `(${node.count})`;
+
+    label.appendChild(cb);
+    label.appendChild(textSpan);
+    label.appendChild(countSpan);
+    row.appendChild(label);
+    wrap.appendChild(row);
+
+    if (hasChildren) {
+      const childrenWrap = document.createElement('div');
+      childrenWrap.className = 'tree-children' + (node.expanded ? ' open' : '');
+      const sortedChildren = Array.from(node.children.values()).sort((a, b) => b.count - a.count);
+      sortedChildren.forEach(child => {
+        childrenWrap.appendChild(createTreeNodeElement(child));
+      });
+      node.childrenEl = childrenWrap;
+      wrap.appendChild(childrenWrap);
+    }
+
+    return wrap;
+  }
+
+  function setNodeExpanded(node, expanded) {
+    if (!node.childrenEl) return;
+    node.expanded = expanded;
+    node.childrenEl.classList.toggle('open', expanded);
+    if (node.toggleEl) {
+      node.toggleEl.textContent = expanded ? '▼' : '▶';
+    }
+  }
+
+  function setNodeCheckedRecursive(node, checked) {
+    node.checked = checked;
+    if (node.checkboxEl) {
+      node.checkboxEl.checked = checked;
+      node.checkboxEl.indeterminate = false;
+    }
+    node.children.forEach(child => setNodeCheckedRecursive(child, checked));
+  }
+
+  function updateAncestorsState(node) {
+    if (!node || node === genreTreeRoot) return;
+    let allChecked = true;
+    let anyChecked = false;
+    let anyIndeterminate = false;
+
+    node.children.forEach(child => {
+      if (child.checkboxEl && child.checkboxEl.indeterminate) {
+        anyIndeterminate = true;
+        allChecked = false;
+      } else if (child.checked) {
+        anyChecked = true;
+      } else {
+        allChecked = false;
+      }
+    });
+
+    if (allChecked) {
+      node.checked = true;
+      if (node.checkboxEl) {
+        node.checkboxEl.checked = true;
+        node.checkboxEl.indeterminate = false;
+      }
+    } else if (anyChecked || anyIndeterminate) {
+      node.checked = false;
+      if (node.checkboxEl) {
+        node.checkboxEl.checked = false;
+        node.checkboxEl.indeterminate = true;
+      }
+    } else {
+      node.checked = false;
+      if (node.checkboxEl) {
+        node.checkboxEl.checked = false;
+        node.checkboxEl.indeterminate = false;
+      }
+    }
+
+    updateAncestorsState(node.parent);
+  }
+
+  function getSelectedPathKeys() {
+    const selected = new Set();
+    treeNodesByKey.forEach((node, key) => {
+      if (node.checked) selected.add(key);
+    });
+    return selected;
+  }
+
+  function isRowSelected(row, selectedKeys) {
+    let keyAcc = '';
+    for (let d = 0; d < row.levels.length; d++) {
+      keyAcc = d === 0 ? row.levels[d] : `${keyAcc}\u001F${row.levels[d]}`;
+      if (selectedKeys.has(keyAcc)) return true;
+    }
+    return false;
+  }
+
+  function updateTreeSummary() {
+    const selectedKeys = getSelectedPathKeys();
+    let count = 0;
+    for (const row of rawRows) {
+      if (isRowSelected(row, selectedKeys)) count++;
+    }
+    el.genreTreeSummary.textContent = `${count} / ${rawRows.length}件選択`;
+  }
+
+  function showFileStatus(ok, msg) {
+    el.fileStatus.className = 'file-status ' + (ok ? 'ok' : 'err');
+    el.fileStatus.textContent = msg;
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    const ext = file.name.split('.').pop().toLowerCase();
+    try {
+      const buf = await file.arrayBuffer();
+      if (ext === 'csv' || ext === 'tsv') {
+        const text = decodeTextBuffer(buf);
+        const delimiter = ext === 'tsv' ? '\t' : ',';
+        const rows = parseDelimitedText(text, delimiter);
+        loadTableRows(rows, file.name);
+      } else if (ext === 'xlsx' || ext === 'xls' || ext === 'xlsm') {
+        if (typeof XLSX === 'undefined') {
+          showFileStatus(false, '【ライブラリ読込エラー】Excel読込用ライブラリ（SheetJS）が読み込めませんでした。\nインターネット接続を確認してページを再読み込みしてください。');
+          return;
+        }
+        const wb = XLSX.read(buf, { type: 'array' });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+        loadTableRows(rows, file.name);
+      } else {
+        showFileStatus(false, `【ファイル形式エラー】未対応の拡張子（.${ext}）です。\n対応形式：CSV / TSV / XLSX / XLS / XLSM`);
+      }
+    } catch (err) {
+      showFileStatus(false, `【ファイル読込エラー】ファイルの解析に失敗しました。\n詳細: ${err.message}`);
+    }
+  }
+
+  // サンプルデータ（カテゴリー・ジャンル・テーマの3階層対応）
+  const SAMPLE_TABLE = [
+    ['ワード', 'ヒント', 'カテゴリー', 'ジャンル', 'テーマ'],
+    ['サッポロ', '北海道の道庁所在地。時計台や雪まつりで有名', '地域・旅', '北海道', '都市'],
+    ['オタル', '運河やガラス細工、寿司で知られる北海道の港町', '地域・旅', '北海道', '都市'],
+    ['ハコダテ', '五稜郭や夜景で有名な北海道南部の都市', '地域・旅', '北海道', '都市'],
+    ['アサヒカワ', '行動展示で人気を集める動物園がある都市', '地域・旅', '北海道', '都市'],
+    ['クシロ', 'タンチョウが生息する日本最大の湿原がある街', '地域・旅', '北海道', '都市'],
+    ['シレトコ', '世界自然遺産に登録された北海道東部の半島', '地域・旅', '北海道', '景勝地'],
+    ['トカチ', '雄大な畑作と酪農が広がる北海道の平野', '地域・旅', '北海道', '景勝地'],
+    ['フラノ', '夏に一面のラベンダー畑が広がる観光地', '地域・旅', '北海道', '景勝地'],
+    ['ノボリベツ', '地獄谷から湧き出る温泉で有名な北海道の地名', '地域・旅', '北海道', '温泉'],
+    ['イシカリ', '北海道を流れる日本有数の大河', '地域・旅', '北海道', '景勝地'],
+    ['ジンギスカン', '羊肉をドーム型の鉄鍋で焼いて食べる郷土料理', '食文化', 'グルメ', '肉料理'],
+    ['スープカレー', 'スパイスと大きな具材が特徴の札幌発祥料理', '食文化', 'グルメ', '郷土料理'],
+    ['ラーメン', '味噌・醤油・塩などのスープで楽しむ麺料理', '食文化', 'グルメ', '麺類'],
+    ['ザンギ', 'しっかり下味をつけて揚げた北海道風の鶏唐揚げ', '食文化', 'グルメ', '肉料理'],
+    ['イクラ', 'サケの卵を醤油漬けなどにして味わう海の幸', '食文化', 'グルメ', '海鮮'],
+    ['ホタテ', '甘い貝柱が人気の二枚貝', '食文化', 'グルメ', '海鮮'],
+    ['トウモロコシ', '夏に旬を迎える黄色い粒が並んだ農作物', '食文化', 'グルメ', '農産物'],
+    ['メロン', '夕張産などが名高い高級フルーツ', '食文化', 'グルメ', '農産物'],
+    ['ソフトクリーム', '牧場の生乳で作られる冷たいスイーツ', '食文化', 'グルメ', 'スイーツ'],
+    ['カニ', '毛ガニやタラバガニなど冬の味覚の代表格', '食文化', 'グルメ', '海鮮'],
+    ['アルゴリズム', '問題を解決するための計算手順や処理方法', '科学・技術', 'IT', '理論'],
+    ['データベース', '整理された情報を蓄積し高速に検索できる仕組み', '科学・技術', 'IT', 'インフラ'],
+    ['ブラウザ', 'Webページを閲覧するためのソフトウェア', '科学・技術', 'IT', 'アプリ'],
+    ['サーバー', 'ネットワーク越しにデータや機能を提供するコンピュータ', '科学・技術', 'IT', 'インフラ'],
+    ['プログラム', 'コンピュータに実行させる命令を記述したもの', '科学・技術', 'IT', '開発'],
+    ['メモリ', '計算中のデータを一時的に記憶する装置', '科学・技術', 'IT', 'ハードウェア'],
+    ['クラウド', 'インターネット経由で計算資源を利用する形態', '科学・技術', 'IT', 'インフラ'],
+    ['サイテキカ', '制約条件のもとで目的関数を最大・最小にすること', '科学・技術', 'IT', '理論'],
+    ['タンサク', '条件に合う解を候補空間から見つけ出す処理', '科学・技術', 'IT', '理論'],
+    ['セキュリテイ', '情報資産を不正アクセスや漏えいから守る対策', '科学・技術', 'IT', 'インフラ'],
+    ['ヒグマ', '北海道の森に生息する日本最大の陸上動物', '自然・生き物', '動物', '哺乳類'],
+    ['キタキツネ', '北海道の草原や郊外で見られるイヌ科の動物', '自然・生き物', '動物', '哺乳類'],
+    ['タンチョウ', '頭頂部が赤い特別天然記念物の大型鳥類', '自然・生き物', '動物', '鳥類'],
+    ['シマエナガ', '雪の妖精と呼ばれる白くて丸い小鳥', '自然・生き物', '動物', '鳥類'],
+    ['ラベンダー', '紫色の花と心地よい香りで知られるハーブ', '自然・生き物', '植物', '花'],
+    ['スズラン', '初夏に小さな鐘形の白い花を咲かせる札幌市の花', '自然・生き物', '植物', '花'],
+    ['リュウヒョウ', '冬にオホーツク海へ押し寄せる海氷', '自然・生き物', '自然現象', '冬'],
+    ['カルデラ', '火山の噴火によって形成された巨大な窪地', '自然・生き物', '自然現象', '地形'],
+    ['シラカバ', '白い樹皮が特徴的な寒冷地の落葉高木', '自然・生き物', '植物', '樹木'],
+    ['オーロラ', '極地付近の夜空に現れる光のカーテン現象', '自然・生き物', '自然現象', '空']
+  ];
+
+  // 辞書の前処理（正規化・重複排除・ツリー複数選択フィルタ）
+  function buildDictionary() {
+    const selectedKeys = getSelectedPathKeys();
+    const toKatakana = el.optKatakana.checked;
+    const unifySmall = el.optSmallKana.checked;
+    const fallbackGenre = el.optFallbackGenre.checked;
+    const maxLen = parseInt(el.gridSize.value, 10);
+
+    const primaryRows = [];
+    const secondaryRows = [];
+
+    for (const r of rawRows) {
+      if (isRowSelected(r, selectedKeys)) primaryRows.push(r);
+      else secondaryRows.push(r);
+    }
+
+    const ordered = fallbackGenre ? [...primaryRows, ...secondaryRows] : primaryRows;
+    const seenWords = new Set();
+    const dict = [];
+    let idSeq = 1;
+
+    for (const r of ordered) {
+      const word = normalizeText(r.rawWord, toKatakana, unifySmall);
+      if (word.length < 2 || word.length > maxLen) continue;
+      if (seenWords.has(word)) continue;
+      seenWords.add(word);
+
+      dict.push({
+        id: idSeq++,
+        word,
+        clue: r.clue,
+        genre: r.displayGenre,
+        isPrimaryGenre: isRowSelected(r, selectedKeys)
+      });
+    }
+
+    return { dict, primaryCount: primaryRows.length };
+  }
+
+  function checkAnswerFeasibility(dict, answer) {
+    if (!answer) return { ok: true, missing: [] };
+    const need = {};
+    for (const ch of answer) need[ch] = (need[ch] || 0) + 1;
+
+    const avail = {};
+    for (const item of dict) {
+      for (const ch of item.word) {
+        avail[ch] = (avail[ch] || 0) + 1;
+      }
+    }
+
+    const missing = [];
+    for (const ch in need) {
+      if ((avail[ch] || 0) < need[ch]) {
+        missing.push(`「${ch}」（必要:${need[ch]} / 辞書内:${avail[ch] || 0}）`);
+      }
+    }
+    return { ok: missing.length === 0, missing };
+  }
+
+  function startGeneration() {
+    if (rawRows.length === 0) {
+      showNotice('単語ファイルが読み込まれていません。先にファイルを読み込むか、サンプルデータを使用してください。', 'error', 'データ未読込エラー');
+      return;
+    }
+
+    const toKatakana = el.optKatakana.checked;
+    const unifySmall = el.optSmallKana.checked;
+    const gridSize = parseInt(el.gridSize.value, 10);
+    const targetWords = Math.max(2, parseInt(el.targetWords.value, 10) || 12);
+    const timeLimitSec = Math.max(1, Math.min(15, parseInt(el.timeLimit.value, 10) || 3));
+    const answerMode = el.answerMode.value;
+    const answer = normalizeText(el.answerInput.value, toKatakana, unifySmall);
+
+    const { dict, primaryCount } = buildDictionary();
+
+    if (primaryCount === 0) {
+      showNotice(
+        'カテゴリー・ジャンル・テーマが1つも選択されていません。\n左側のツリーから1つ以上の項目にチェックを入れてください。',
+        'error',
+        'ジャンル未選択エラー'
+      );
+      return;
+    }
+
+    if (dict.length < 2) {
+      showNotice(
+        `選択中の条件に合う有効な単語（2文字以上・${gridSize}文字以下・重複除く）が ${dict.length} 語しかありません（最低2語必要です）。\n` +
+        `対処法：他のジャンルも追加選択するか、最大盤面サイズを大きくしてください。`,
+        'error',
+        '単語数不足エラー'
+      );
+      return;
+    }
+
+    if (answerMode === 'seed' && answer.length > gridSize) {
+      showNotice(
+        `指定された答え「${answer}」（${answer.length}文字）が、最大盤面サイズ（${gridSize} × ${gridSize}）を超えています。\n` +
+        `対処法：最大盤面サイズを ${answer.length} 以上に変更するか、答えを短くしてください。`,
+        'error',
+        '盤面サイズ超過エラー'
+      );
+      return;
+    }
+
+    if (answerMode === 'double' && answer) {
+      const check = checkAnswerFeasibility(dict, answer);
+      if (!check.ok) {
+        showNotice(
+          `選択中の辞書データに答え「${answer}」を作るための文字が不足しています。\n` +
+          `不足文字：${check.missing.join('、')}\n` +
+          `対処法：「未選択分野で補完する」にチェックを入れるか、該当文字を含むジャンルを追加してください。`,
+          'warn',
+          '答え文字の不足（警告）'
+        );
+      } else {
+        hideNotice();
+      }
+    } else {
+      hideNotice();
+    }
+
+    stopWorker();
+    const workerSrc = document.getElementById('worker-script').textContent;
+    const blob = new Blob([workerSrc], { type: 'application/javascript' });
+    const workerUrl = URL.createObjectURL(blob);
+    activeWorker = new Worker(workerUrl);
+
+    el.btnGenerate.disabled = true;
+    el.btnCancel.style.display = 'block';
+    el.progressWrap.style.display = 'block';
+    updateProgress(5, 'インデックスを構築中...');
+
+    activeWorker.onmessage = (e) => {
+      const msg = e.data;
+      if (msg.type === 'progress') {
+        updateProgress(msg.pct, msg.label);
+      } else if (msg.type === 'done') {
+        updateProgress(100, '完了');
+        currentResult = msg.result;
+        currentResult.title = el.puzzleTitleInput.value.trim();
+        currentResult.optKatakana = el.optKatakana.checked;
+        currentResult.optSmallKana = el.optSmallKana.checked;
+        activeHighlightCells.clear();
+        el.playLinkBar.classList.remove('visible');
+        activePlayLinkUrl = '';
+        resetPlayTimer();
+        renderResult();
+        if (viewMode === 'play') startPlayTimer();
+        finishGeneration();
+        URL.revokeObjectURL(workerUrl);
+      } else if (msg.type === 'error') {
+        showNotice(msg.message, 'error', '生成エラー');
+        finishGeneration();
+        URL.revokeObjectURL(workerUrl);
+      }
+    };
+
+    activeWorker.onerror = (err) => {
+      showNotice(`計算処理中に予期しないエラーが発生しました。\n詳細: ${err.message}`, 'error', '計算エラー');
+      finishGeneration();
+      URL.revokeObjectURL(workerUrl);
+    };
+
+    activeWorker.postMessage({
+      dictionary: dict,
+      gridSize,
+      targetWords,
+      answer,
+      answerMode,
+      timeLimitMs: timeLimitSec * 1000
+    });
+  }
+
+  function stopWorker() {
+    if (activeWorker) {
+      activeWorker.terminate();
+      activeWorker = null;
+    }
+  }
+
+  function finishGeneration() {
+    stopWorker();
+    el.btnGenerate.disabled = false;
+    el.btnCancel.style.display = 'none';
+    setTimeout(() => {
+      el.progressWrap.style.display = 'none';
+    }, 500);
+  }
+
+  function updateProgress(pct, label) {
+    el.progressFill.style.width = `${pct}%`;
+    el.progressPct.textContent = `${pct}%`;
+    el.progressLabel.textContent = label;
+  }
+
+  function showNotice(msg, type = 'warn', title = '') {
+    el.noticeBox.className = `notice-box ${type}`;
+    el.noticeBox.innerHTML = (title ? `<span class="notice-title">${escapeHtml(title)}</span>` : '') + escapeHtml(msg);
+    el.noticeBox.style.display = 'block';
+  }
+
+  function hideNotice() {
+    el.noticeBox.style.display = 'none';
+  }
+
+  function setExportButtonsDisabled(disabled) {
+    el.btnSavePuzzle.disabled = disabled;
+    el.btnSavePuzzleToolbar.disabled = disabled;
+    el.btnCreatePlayLink.disabled = disabled;
+    el.btnExportPdf.disabled = disabled;
+    el.btnExportJpg.disabled = disabled;
+    el.btnExportWebp.disabled = disabled;
+    el.btnExportCsv.disabled = disabled;
+    el.btnExportXlsx.disabled = disabled;
+    el.btnExportJson.disabled = disabled;
+    el.btnPrint.disabled = disabled;
+  }
+
+  function updatePuzzleTitleDisplay() {
+    const title = currentResult && currentResult.title ? currentResult.title : '';
+    if (title) {
+      el.puzzleTitleDisplay.textContent = title;
+      el.puzzleTitleDisplay.style.display = 'block';
+    } else {
+      el.puzzleTitleDisplay.textContent = '';
+      el.puzzleTitleDisplay.style.display = 'none';
+    }
+  }
+
+  // =========================================================================
+  // 生成済みクロスワードの保存・読込（ブラウザ保存 & JSON復元）
+  // =========================================================================
+  function getSavedPuzzlesList() {
+    try {
+      const raw = localStorage.getItem(SAVED_PUZZLES_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function setSavedPuzzlesList(list) {
+    localStorage.setItem(SAVED_PUZZLES_STORAGE_KEY, JSON.stringify(list));
+  }
+
+  function formatSavedAt(isoStr) {
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function renderSavedPuzzlesSelect(selectId = '') {
+    const list = getSavedPuzzlesList();
+    el.savedPuzzleSelect.innerHTML = '';
+
+    if (list.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '（保存されたデータはありません）';
+      el.savedPuzzleSelect.appendChild(opt);
+      el.savedPuzzleSelect.disabled = true;
+      el.btnLoadSavedPuzzle.disabled = true;
+      el.btnDeleteSavedPuzzle.disabled = true;
+      return;
+    }
+
+    list.forEach(item => {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      const titleText = item.title || '無題のクロスワード';
+      const sizeText = item.data ? `${item.data.cols}×${item.data.rows}` : '';
+      const dateText = formatSavedAt(item.savedAt);
+      opt.textContent = `${titleText} [${sizeText}] (${dateText})`;
+      el.savedPuzzleSelect.appendChild(opt);
+    });
+
+    if (selectId && list.some(x => x.id === selectId)) {
+      el.savedPuzzleSelect.value = selectId;
+    }
+
+    el.savedPuzzleSelect.disabled = false;
+    el.btnLoadSavedPuzzle.disabled = false;
+    el.btnDeleteSavedPuzzle.disabled = false;
+  }
+
+  function saveCurrentPuzzle() {
+    if (!currentResult) return;
+    try {
+      if (!document.body.classList.contains('shared-play-mode')) {
+        currentResult.title = el.puzzleTitleInput.value.trim();
+      }
+      const snapshot = JSON.parse(JSON.stringify(currentResult));
+      const list = getSavedPuzzlesList();
+      const id = `cw_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const entry = {
+        id,
+        title: snapshot.title || '無題のクロスワード',
+        savedAt: new Date().toISOString(),
+        data: snapshot
+      };
+      list.unshift(entry);
+      setSavedPuzzlesList(list);
+      renderSavedPuzzlesSelect(id);
+      updatePuzzleTitleDisplay();
+      showNotice(
+        `「${entry.title}」をブラウザに保存しました。\nいつでも読み込んで同じプレイリンクを発行できます。`,
+        'info',
+        '保存完了'
+      );
+    } catch (err) {
+      showNotice(
+        `ブラウザへの保存に失敗しました（容量上限またはプライベートブラウズ設定の可能性があります）。\nJSON出力での保存もお試しください。\n詳細: ${err.message}`,
+        'error',
+        '保存エラー'
+      );
+    }
+  }
+
+  function applyLoadedPuzzle(data, sourceLabel) {
+    if (!data || !Array.isArray(data.grid) || !Array.isArray(data.numbersGrid) ||
+        !Array.isArray(data.acrossClues) || !Array.isArray(data.downClues) ||
+        typeof data.rows !== 'number' || typeof data.cols !== 'number') {
+      showNotice('クロスワードデータの形式が正しくありません。', 'error', '読込エラー');
+      return;
+    }
+
+    currentResult = JSON.parse(JSON.stringify(data));
+    el.puzzleTitleInput.value = currentResult.title || '';
+    if (typeof currentResult.optKatakana === 'boolean') {
+      el.optKatakana.checked = currentResult.optKatakana;
+    }
+    if (typeof currentResult.optSmallKana === 'boolean') {
+      el.optSmallKana.checked = currentResult.optSmallKana;
+    }
+
+    activeHighlightCells.clear();
+    el.playLinkBar.classList.remove('visible');
+    activePlayLinkUrl = '';
+    resetPlayTimer();
+    renderResult();
+    if (viewMode === 'play') startPlayTimer();
+
+    showNotice(
+      `${sourceLabel}からクロスワードを読み込みました。\n「プレイリンク作成」を押すと、同じプレイリンクを再発行できます。`,
+      'info',
+      '読込完了'
+    );
+  }
+
+  function loadSelectedSavedPuzzle() {
+    const id = el.savedPuzzleSelect.value;
+    if (!id) return;
+    const list = getSavedPuzzlesList();
+    const target = list.find(x => x.id === id);
+    if (!target || !target.data) {
+      showNotice('選択された保存データが見つかりませんでした。', 'error', '読込エラー');
+      renderSavedPuzzlesSelect();
+      return;
+    }
+    applyLoadedPuzzle(target.data, `保存データ「${target.title}」`);
+  }
+
+  function deleteSelectedSavedPuzzle() {
+    const id = el.savedPuzzleSelect.value;
+    if (!id) return;
+    const list = getSavedPuzzlesList().filter(x => x.id !== id);
+    try {
+      setSavedPuzzlesList(list);
+      renderSavedPuzzlesSelect();
+      showNotice('選択した保存データを削除しました。', 'info', '削除完了');
+    } catch (err) {
+      showNotice(`削除に失敗しました。\n詳細: ${err.message}`, 'error', '削除エラー');
+    }
+  }
+
+  async function handleJsonImportFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      applyLoadedPuzzle(parsed, `JSONファイル（${file.name}）`);
+    } catch (err) {
+      showNotice(`JSONファイルの読み込みに失敗しました。\n詳細: ${err.message}`, 'error', 'JSON読込エラー');
+    } finally {
+      el.jsonFileInput.value = '';
+    }
+  }
+
+  // =========================================================================
+  // カウントアップタイマー制御
+  // =========================================================================
+  function formatTimer(ms, withTenths = false) {
+    const safeMs = Math.max(0, ms);
+    const totalTenths = Math.floor(safeMs / 100);
+    const tenths = totalTenths % 10;
+    const totalSec = Math.floor(totalTenths / 10);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    const mm = String(mins).padStart(2, '0');
+    const ss = String(secs).padStart(2, '0');
+    return withTenths ? `${mm}:${ss}.${tenths}` : `${mm}:${ss}`;
+  }
+
+  function updateTimerUI() {
+    el.playTimerText.textContent = formatTimer(playElapsedMs, playCompleted);
+    el.playTimerBadge.classList.toggle('completed', playCompleted);
+  }
+
+  function startPlayTimer() {
+    if (playCompleted || !currentResult) return;
+    stopPlayTimer();
+    playStartTime = Date.now() - playElapsedMs;
+    el.playTimerBadge.style.display = 'inline-flex';
+    updateTimerUI();
+    playTimerInterval = setInterval(() => {
+      playElapsedMs = Date.now() - playStartTime;
+      updateTimerUI();
+    }, 100);
+  }
+
+  function stopPlayTimer() {
+    if (playTimerInterval) {
+      clearInterval(playTimerInterval);
+      playTimerInterval = null;
+    }
+  }
+
+  function resetPlayTimer() {
+    stopPlayTimer();
+    playElapsedMs = 0;
+    playCompleted = false;
+    updateTimerUI();
+  }
+
+  // =========================================================================
+  // プレイリンク生成・デコード
+  // =========================================================================
+  function toBase64Url(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function fromBase64Url(b64u) {
+    let b64 = b64u.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  function encodePlayData(res) {
+    const useKatakana = res.optKatakana !== undefined ? res.optKatakana : el.optKatakana.checked;
+    const useSmallKana = res.optSmallKana !== undefined ? res.optSmallKana : el.optSmallKana.checked;
+    const payload = {
+      v: 1,
+      t: res.title || '',
+      r: res.rows,
+      c: res.cols,
+      ans: res.answer || '',
+      am: res.answerMode || 'double',
+      k: useKatakana ? 1 : 0,
+      sk: useSmallKana ? 1 : 0,
+      ac: res.acrossClues.map(x => [x.num, x.row, x.col, x.word, x.clue]),
+      dc: res.downClues.map(x => [x.num, x.row, x.col, x.word, x.clue]),
+      df: (res.doubleFrames || []).map(f => [f.label, f.row, f.col, f.char])
+    };
+    return toBase64Url(JSON.stringify(payload));
+  }
+
+  function decodePlayData(token) {
+    const data = JSON.parse(fromBase64Url(token));
+    if (!data || data.v !== 1) throw new Error('不正なプレイリンクデータです。');
+
+    const rows = data.r;
+    const cols = data.c;
+    const grid = Array.from({ length: rows }, () => Array(cols).fill(null));
+    const cellCounts = Array.from({ length: rows }, () => Array(cols).fill(0));
+    const numbersGrid = Array.from({ length: rows }, () => Array(cols).fill(0));
+
+    const acrossClues = (data.ac || []).map(([num, row, col, word, clue]) => {
+      numbersGrid[row][col] = num;
+      for (let i = 0; i < word.length; i++) {
+        grid[row][col + i] = word[i];
+        cellCounts[row][col + i]++;
+      }
+      return { num, row, col, dir: 'H', word, clue };
+    });
+
+    const downClues = (data.dc || []).map(([num, row, col, word, clue]) => {
+      numbersGrid[row][col] = num;
+      for (let i = 0; i < word.length; i++) {
+        grid[row + i][col] = word[i];
+        cellCounts[row + i][col]++;
+      }
+      return { num, row, col, dir: 'V', word, clue };
+    });
+
+    let filled = 0;
+    let crossCells = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (grid[r][c] !== null) {
+          filled++;
+          if (cellCounts[r][c] >= 2) crossCells++;
+        }
+      }
+    }
+
+    const doubleFrames = (data.df || []).map(([label, row, col, char], index) => ({
+      index,
+      label,
+      row,
+      col,
+      char
+    }));
+
+    el.optKatakana.checked = !!data.k;
+    el.optSmallKana.checked = !!data.sk;
+    el.puzzleTitleInput.value = data.t || '';
+
+    return {
+      title: data.t || '',
+      rows,
+      cols,
+      grid,
+      numbersGrid,
+      acrossClues,
+      downClues,
+      doubleFrames,
+      doubleFrameSuccess: true,
+      answer: data.ans || '',
+      answerMode: data.am || 'double',
+      optKatakana: !!data.k,
+      optSmallKana: !!data.sk,
+      stats: {
+        wordCount: acrossClues.length + downClues.length,
+        crossCells,
+        density: Math.round((filled / (rows * cols)) * 100),
+        score: '-',
+        nodes: 0,
+        restarts: 0,
+        elapsedMs: 0,
+        answerSatisfied: true
+      }
+    };
+  }
+
+  function createPlayLink() {
+    if (!currentResult) return;
+    if (!document.body.classList.contains('shared-play-mode')) {
+      currentResult.title = el.puzzleTitleInput.value.trim();
+    }
+    const token = encodePlayData(currentResult);
+    const baseUrl = window.location.href.split('#')[0];
+    const playUrl = `${baseUrl}#play=${token}`;
+    activePlayLinkUrl = playUrl;
+    el.playLinkInput.value = playUrl;
+    el.playLinkBar.classList.add('visible');
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(playUrl).then(() => {
+        showNotice('プレイリンクを作成し、クリップボードにコピーしました！', 'info', 'プレイリンク作成完了');
+      }).catch(() => {
+        showNotice('プレイリンクを作成しました。「URLをコピー」から共有してください。', 'info', 'プレイリンク作成完了');
+      });
+    } else {
+      showNotice('プレイリンクを作成しました。「URLをコピー」から共有してください。', 'info', 'プレイリンク作成完了');
+    }
+  }
+
+  function tryLoadPlayLinkFromHash() {
+    const hash = window.location.hash || '';
+    if (!hash.startsWith('#play=')) return false;
+    try {
+      const token = hash.slice(6);
+      currentResult = decodePlayData(token);
+      activePlayLinkUrl = window.location.href;
+      document.body.classList.add('shared-play-mode');
+      viewMode = 'play';
+      [el.tabAnswer, el.tabProblem, el.tabPlay].forEach(b => b.classList.remove('active'));
+      el.tabPlay.classList.add('active');
+      activeHighlightCells.clear();
+      resetPlayTimer();
+      renderResult();
+      startPlayTimer();
+      return true;
+    } catch (err) {
+      showNotice(`プレイリンクの読み込みに失敗しました。\n詳細: ${err.message}`, 'error', 'リンク読込エラー');
+      return false;
+    }
+  }
+
+  // =========================================================================
+  // 盤面とカギのレンダリング
+  // =========================================================================
+  function getPlayCellInput(r, c) {
+    return el.boardContainer.querySelector(`.cell-input[data-row="${r}"][data-col="${c}"]`);
+  }
+
+  function syncDoubleFrameMirrorBoxes() {
+    if (!currentResult || viewMode !== 'play') return;
+    if (currentResult.answerMode !== 'double' || currentResult.doubleFrames.length === 0) return;
+
+    const toKatakana = el.optKatakana.checked;
+    const unifySmall = el.optSmallKana.checked;
+    const boxes = el.boardContainer.querySelectorAll('.answer-box[data-df-index]');
+    boxes.forEach(box => {
+      const idx = parseInt(box.dataset.dfIndex, 10);
+      const frame = currentResult.doubleFrames[idx];
+      if (!frame) return;
+      const inp = getPlayCellInput(frame.row, frame.col);
+      const ch = inp ? normalizeText(inp.value, toKatakana, unifySmall) : '';
+      const valSpan = box.querySelector('.box-val');
+      if (valSpan) valSpan.textContent = ch;
+    });
+  }
+
+  function renderResult() {
+    if (!currentResult) return;
+    const res = currentResult;
+
+    setExportButtonsDisabled(false);
+    updatePuzzleTitleDisplay();
+    el.cluesPanel.style.display = 'block';
+    el.statsBar.style.display = 'flex';
+    el.btnCheckPlay.style.display = viewMode === 'play' ? 'inline-block' : 'none';
+    el.playTimerBadge.style.display = viewMode === 'play' ? 'inline-flex' : 'none';
+
+    const answerBadge = res.answer
+      ? (res.stats.answerSatisfied
+          ? `<span class="stat-chip success">指定答え「${viewMode === 'play' && document.body.classList.contains('shared-play-mode') ? 'あり' : escapeHtml(res.answer)}」: <strong>配置成功</strong></span>`
+          : `<span class="stat-chip warn">指定答え「${escapeHtml(res.answer)}」: <strong>一部文字が未配置</strong></span>`)
+      : '';
+
+    const searchStat = res.stats.nodes > 0
+      ? `<span class="stat-chip">探索: <strong>${res.stats.nodes.toLocaleString()}ノード / ${(res.stats.elapsedMs / 1000).toFixed(2)}秒</strong></span>`
+      : '';
+
+    el.statsBar.innerHTML = `
+      <span class="stat-chip">盤面: <strong>${res.cols} × ${res.rows}</strong></span>
+      <span class="stat-chip">配置語数: <strong>${res.stats.wordCount}語</strong></span>
+      <span class="stat-chip">交差マス: <strong>${res.stats.crossCells}箇所</strong></span>
+      <span class="stat-chip">充填率: <strong>${res.stats.density}%</strong></span>
+      <span class="stat-chip">最適化スコア: <strong>${res.stats.score}</strong></span>
+      ${searchStat}
+      ${answerBadge}
+    `;
+
+    const maxDim = Math.max(res.rows, res.cols);
+    const cellPx = maxDim <= 9 ? 46 : (maxDim <= 12 ? 40 : 34);
+    document.documentElement.style.setProperty('--cell-size', `${cellPx}px`);
+
+    const frameMap = new Map();
+    res.doubleFrames.forEach(f => frameMap.set(`${f.row},${f.col}`, f));
+
+    el.boardContainer.innerHTML = '';
+    const gridEl = document.createElement('div');
+    gridEl.className = 'crossword-grid';
+    gridEl.style.gridTemplateColumns = `repeat(${res.cols}, var(--cell-size))`;
+
+    for (let r = 0; r < res.rows; r++) {
+      for (let c = 0; c < res.cols; c++) {
+        const ch = res.grid[r][c];
+        const cellEl = document.createElement('div');
+        cellEl.className = 'cell';
+        cellEl.dataset.pos = `${r},${c}`;
+
+        if (ch === null) {
+          cellEl.classList.add('black');
+        } else {
+          if (activeHighlightCells.has(`${r},${c}`)) {
+            cellEl.classList.add('highlighted');
+          }
+
+          const frame = frameMap.get(`${r},${c}`);
+          if (frame) {
+            cellEl.classList.add('double-frame');
+            const badge = document.createElement('span');
+            badge.className = 'cell-badge';
+            badge.textContent = frame.label;
+            cellEl.appendChild(badge);
+          }
+
+          const num = res.numbersGrid[r][c];
+          if (num > 0) {
+            const numEl = document.createElement('span');
+            numEl.className = 'cell-num';
+            numEl.textContent = num;
+            cellEl.appendChild(numEl);
+          }
+
+          if (viewMode === 'answer') {
+            const letterEl = document.createElement('span');
+            letterEl.className = 'cell-letter';
+            letterEl.textContent = ch;
+            cellEl.appendChild(letterEl);
+          } else if (viewMode === 'play') {
+            cellEl.classList.add('play-clickable');
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.maxLength = 1;
+            input.readOnly = true;
+            input.className = 'cell-input';
+            input.dataset.answer = ch;
+            input.dataset.row = String(r);
+            input.dataset.col = String(c);
+            cellEl.appendChild(input);
+
+            cellEl.addEventListener('click', () => {
+              openModalForCell(r, c);
+            });
+          }
+        }
+        gridEl.appendChild(cellEl);
+      }
+    }
+    el.boardContainer.appendChild(gridEl);
+
+    if (res.answerMode === 'double' && res.doubleFrames.length > 0) {
+      const strip = document.createElement('div');
+      strip.className = 'answer-strip';
+      strip.innerHTML = `<div class="answer-strip-title">二重枠の文字を A から順に読むと…</div>`;
+      const boxes = document.createElement('div');
+      boxes.className = 'answer-boxes';
+
+      res.doubleFrames.forEach((f, idx) => {
+        const box = document.createElement('div');
+        box.className = 'answer-box';
+        box.dataset.dfIndex = String(idx);
+        box.title = `クリックでマス (${f.label}) を強調`;
+        box.innerHTML = `<span class="lbl">${f.label}</span><span class="box-val">${viewMode === 'answer' ? escapeHtml(f.char) : ''}</span>`;
+        box.addEventListener('click', () => {
+          highlightCells([`${f.row},${f.col}`]);
+          if (viewMode === 'play') openModalForCell(f.row, f.col);
+        });
+        boxes.appendChild(box);
+      });
+      strip.appendChild(boxes);
+
+      if (viewMode === 'play' && res.answer) {
+        const submitRow = document.createElement('div');
+        submitRow.className = 'answer-submit-row';
+
+        const ansInput = document.createElement('input');
+        ansInput.id = 'finalAnswerInput';
+        ansInput.type = 'text';
+        ansInput.placeholder = `指定の答え（${res.answer.length}文字）を入力`;
+
+        const ansBtn = document.createElement('button');
+        ansBtn.type = 'button';
+        ansBtn.className = 'btn-sm btn-primary';
+        ansBtn.textContent = '答えを解答';
+
+        const feedback = document.createElement('div');
+        feedback.id = 'finalAnswerFeedback';
+        feedback.className = 'answer-feedback';
+
+        const submitFinal = () => {
+          const val = normalizeText(ansInput.value, el.optKatakana.checked, el.optSmallKana.checked);
+          if (!val) return;
+          if (val === res.answer) {
+            feedback.textContent = '';
+            checkPlayCompletion(val);
+          } else {
+            feedback.textContent = '答えが一致しません。もう一度確認してください。';
+          }
+        };
+
+        ansBtn.addEventListener('click', submitFinal);
+        ansInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+            e.preventDefault();
+            submitFinal();
+          }
+        });
+
+        submitRow.appendChild(ansInput);
+        submitRow.appendChild(ansBtn);
+        strip.appendChild(submitRow);
+        strip.appendChild(feedback);
+      }
+
+      el.boardContainer.appendChild(strip);
+    }
+
+    renderClueList(el.acrossClues, res.acrossClues);
+    renderClueList(el.downClues, res.downClues);
+  }
+
+  function renderClueList(ul, clues) {
+    ul.innerHTML = '';
+    clues.forEach(item => {
+      const li = document.createElement('li');
+      li.className = 'clue-item';
+      li.dataset.clueKey = `${item.dir}_${item.num}`;
+      const ansPreview = viewMode === 'answer' ? ` [${item.word}]` : '';
+      li.innerHTML = `
+        <span class="clue-num">${item.num}.</span>
+        <span>${escapeHtml(item.clue)}</span>
+        <span class="clue-meta">${item.word.length}文字${escapeHtml(ansPreview)}</span>
+      `;
+      li.addEventListener('click', () => {
+        highlightClue(item);
+        if (viewMode === 'play') {
+          openWordInputModal([{ clueObj: item, dirLabel: item.dir === 'H' ? 'ヨコ' : 'タテ' }], 0);
+        }
+      });
+      ul.appendChild(li);
+    });
+  }
+
+  function highlightClue(item) {
+    document.querySelectorAll('.clue-item.active').forEach(x => x.classList.remove('active'));
+    const targetLi = document.querySelector(`.clue-item[data-clue-key="${item.dir}_${item.num}"]`);
+    if (targetLi) targetLi.classList.add('active');
+
+    const dr = item.dir === 'V' ? 1 : 0;
+    const dc = item.dir === 'H' ? 1 : 0;
+    const cells = [];
+    for (let i = 0; i < item.word.length; i++) {
+      cells.push(`${item.row + dr * i},${item.col + dc * i}`);
+    }
+    highlightCells(cells);
+  }
+
+  function highlightCells(cellKeys) {
+    activeHighlightCells = new Set(cellKeys);
+    document.querySelectorAll('.cell').forEach(cell => {
+      cell.classList.toggle('highlighted', activeHighlightCells.has(cell.dataset.pos));
+    });
+  }
+
+  // =========================================================================
+  // プレイ用文字入力モーダル
+  // =========================================================================
+  function findCluesAtCell(r, c) {
+    if (!currentResult) return [];
+    const options = [];
+    for (const item of currentResult.acrossClues) {
+      if (item.row === r && c >= item.col && c < item.col + item.word.length) {
+        options.push({ clueObj: item, dirLabel: 'ヨコ' });
+      }
+    }
+    for (const item of currentResult.downClues) {
+      if (item.col === c && r >= item.row && r < item.row + item.word.length) {
+        options.push({ clueObj: item, dirLabel: 'タテ' });
+      }
+    }
+    return options;
+  }
+
+  function openModalForCell(r, c) {
+    const options = findCluesAtCell(r, c);
+    if (options.length === 0) return;
+    openWordInputModal(options, 0);
+  }
+
+  function openWordInputModal(options, initialIdx = 0) {
+    modalClueOptions = options;
+    activeModalClueIdx = Math.min(initialIdx, options.length - 1);
+    renderWordModalState();
+    el.wordInputModal.classList.add('open');
+    setTimeout(() => el.wordModalInput.focus(), 30);
+  }
+
+  function renderWordModalState() {
+    const { clueObj, dirLabel } = modalClueOptions[activeModalClueIdx];
+    highlightClue(clueObj);
+
+    el.wordModalTitle.textContent = `${dirLabel} ${clueObj.num}番（${clueObj.word.length}文字）`;
+    el.wordModalClue.textContent = clueObj.clue;
+
+    if (modalClueOptions.length > 1) {
+      el.wordModalDirTabs.style.display = 'flex';
+      el.wordModalDirTabs.innerHTML = '';
+      modalClueOptions.forEach((opt, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = idx === activeModalClueIdx ? 'active' : '';
+        btn.textContent = `${opt.dirLabel} ${opt.clueObj.num}番（${opt.clueObj.word.length}文字）`;
+        btn.addEventListener('click', () => {
+          activeModalClueIdx = idx;
+          renderWordModalState();
+          el.wordModalInput.focus();
+        });
+        el.wordModalDirTabs.appendChild(btn);
+      });
+    } else {
+      el.wordModalDirTabs.style.display = 'none';
+      el.wordModalDirTabs.innerHTML = '';
+    }
+
+    const dr = clueObj.dir === 'V' ? 1 : 0;
+    const dc = clueObj.dir === 'H' ? 1 : 0;
+    let existingChars = '';
+    let allFilled = true;
+    for (let i = 0; i < clueObj.word.length; i++) {
+      const inp = getPlayCellInput(clueObj.row + dr * i, clueObj.col + dc * i);
+      const val = inp ? inp.value : '';
+      if (!val) allFilled = false;
+      existingChars += val || '_';
+    }
+
+    el.wordModalInput.value = allFilled ? existingChars : '';
+    el.wordModalInput.placeholder = `${clueObj.word.length}文字を入力（例: カタカナ / ひらがな）`;
+    updateWordModalPreviewBoxes();
+  }
+
+  function updateWordModalPreviewBoxes() {
+    if (!modalClueOptions[activeModalClueIdx]) return;
+    const { clueObj } = modalClueOptions[activeModalClueIdx];
+    const toKatakana = el.optKatakana.checked;
+    const unifySmall = el.optSmallKana.checked;
+    const dr = clueObj.dir === 'V' ? 1 : 0;
+    const dc = clueObj.dir === 'H' ? 1 : 0;
+
+    const rawChars = Array.from(el.wordModalInput.value);
+    el.wordModalBoxes.innerHTML = '';
+
+    for (let i = 0; i < clueObj.word.length; i++) {
+      const box = document.createElement('div');
+      box.className = 'modal-letter-box';
+
+      const inp = getPlayCellInput(clueObj.row + dr * i, clueObj.col + dc * i);
+      const currentBoardChar = inp ? inp.value : '';
+      const typedRaw = rawChars[i];
+      const typedNorm = typedRaw !== undefined ? normalizeSingleChar(typedRaw, toKatakana, unifySmall) : '';
+
+      if (typedNorm) {
+        box.textContent = typedNorm;
+        box.classList.add('filled-preview');
+      } else if (currentBoardChar) {
+        box.textContent = currentBoardChar;
+        box.classList.add('existing');
+      } else {
+        box.textContent = '';
+      }
+
+      el.wordModalBoxes.appendChild(box);
+    }
+  }
+
+  function applyWordModalToBoard() {
+    if (!modalClueOptions[activeModalClueIdx]) return;
+    const { clueObj } = modalClueOptions[activeModalClueIdx];
+    const toKatakana = el.optKatakana.checked;
+    const unifySmall = el.optSmallKana.checked;
+    const dr = clueObj.dir === 'V' ? 1 : 0;
+    const dc = clueObj.dir === 'H' ? 1 : 0;
+
+    const rawChars = Array.from(el.wordModalInput.value);
+    for (let i = 0; i < clueObj.word.length; i++) {
+      const r = clueObj.row + dr * i;
+      const c = clueObj.col + dc * i;
+      const inp = getPlayCellInput(r, c);
+      if (!inp) continue;
+
+      const typedRaw = rawChars[i];
+      if (typedRaw !== undefined) {
+        const normCh = normalizeSingleChar(typedRaw, toKatakana, unifySmall);
+        if (normCh) {
+          inp.value = normCh.slice(0, 1);
+          inp.parentElement.classList.remove('correct', 'wrong');
+        }
+      }
+    }
+
+    syncDoubleFrameMirrorBoxes();
+    closeWordInputModal();
+    checkPlayCompletion();
+  }
+
+  function clearWordFromModal() {
+    if (!modalClueOptions[activeModalClueIdx]) return;
+    const { clueObj } = modalClueOptions[activeModalClueIdx];
+    const dr = clueObj.dir === 'V' ? 1 : 0;
+    const dc = clueObj.dir === 'H' ? 1 : 0;
+
+    for (let i = 0; i < clueObj.word.length; i++) {
+      const inp = getPlayCellInput(clueObj.row + dr * i, clueObj.col + dc * i);
+      if (inp) {
+        inp.value = '';
+        inp.parentElement.classList.remove('correct', 'wrong');
+      }
+    }
+    el.wordModalInput.value = '';
+    syncDoubleFrameMirrorBoxes();
+    updateWordModalPreviewBoxes();
+  }
+
+  function closeWordInputModal() {
+    el.wordInputModal.classList.remove('open');
+  }
+
+  // =========================================================================
+  // クリア判定（指定語あり／なし）＆スコア共有モーダル
+  // =========================================================================
+  function checkPlayCompletion(submittedFinalAnswer = null) {
+    if (!currentResult || viewMode !== 'play' || playCompleted) return;
+
+    const res = currentResult;
+    const toKatakana = el.optKatakana.checked;
+    const unifySmall = el.optSmallKana.checked;
+    let isCleared = false;
+
+    if (res.answer) {
+      // 指定語がある場合：それを答えた段階で終了
+      if (submittedFinalAnswer && submittedFinalAnswer === res.answer) {
+        isCleared = true;
+      } else if (res.answerMode === 'double' && res.doubleFrames.length > 0 && res.doubleFrameSuccess) {
+        let collected = '';
+        let allFramesFilled = true;
+        for (const f of res.doubleFrames) {
+          const inp = getPlayCellInput(f.row, f.col);
+          const ch = inp ? normalizeText(inp.value, toKatakana, unifySmall) : '';
+          if (!ch) {
+            allFramesFilled = false;
+            break;
+          }
+          collected += ch;
+        }
+        if (allFramesFilled && collected === res.answer) {
+          isCleared = true;
+        }
+      } else if (res.answerMode === 'seed') {
+        const allClues = [...res.acrossClues, ...res.downClues];
+        for (const item of allClues) {
+          if (item.word !== res.answer) continue;
+          const dr = item.dir === 'V' ? 1 : 0;
+          const dc = item.dir === 'H' ? 1 : 0;
+          let matched = true;
+          for (let i = 0; i < item.word.length; i++) {
+            const inp = getPlayCellInput(item.row + dr * i, item.col + dc * i);
+            const ch = inp ? normalizeText(inp.value, toKatakana, unifySmall) : '';
+            if (ch !== item.word[i]) {
+              matched = false;
+              break;
+            }
+          }
+          if (matched) {
+            isCleared = true;
+            break;
+          }
+        }
+      }
+    } else {
+      // 指定語がない場合：全単語（全白マス）を埋めた段階で終了
+      const inputs = el.boardContainer.querySelectorAll('.cell-input');
+      if (inputs.length > 0) {
+        isCleared = true;
+        inputs.forEach(inp => {
+          const val = normalizeText(inp.value, toKatakana, unifySmall);
+          if (val !== inp.dataset.answer) {
+            isCleared = false;
+          }
+        });
+      }
+    }
+
+    if (isCleared) {
+      playElapsedMs = Date.now() - playStartTime;
+      playCompleted = true;
+      stopPlayTimer();
+      updateTimerUI();
+      showCompletionModal();
+    }
+  }
+
+  function showCompletionModal() {
+    if (!currentResult) return;
+    const res = currentResult;
+    const timeText = formatTimer(playElapsedMs, true);
+
+    el.shareCardTitle.textContent = res.title || 'クロスワード パズル 達成記録';
+    el.shareCardTime.textContent = timeText;
+    const metaItems = [
+      `<span>盤面: <strong>${res.cols}×${res.rows}</strong></span>`,
+      `<span>単語数: <strong>${res.stats.wordCount}語</strong></span>`
+    ];
+    if (res.answer) {
+      metaItems.push(`<span>指定の答え: <strong>達成</strong></span>`);
+    }
+    el.shareCardMeta.innerHTML = metaItems.join('');
+
+    // ネタバレなしのミニ盤面シルエットを描画
+    const frameSet = new Set((res.doubleFrames || []).map(f => `${f.row},${f.col}`));
+    el.shareCardMiniGrid.innerHTML = '';
+    el.shareCardMiniGrid.style.gridTemplateColumns = `repeat(${res.cols}, 10px)`;
+    for (let r = 0; r < res.rows; r++) {
+      for (let c = 0; c < res.cols; c++) {
+        const cell = document.createElement('div');
+        cell.className = 'share-mini-cell';
+        if (res.grid[r][c] === null) {
+          cell.classList.add('black');
+        } else if (frameSet.has(`${r},${c}`)) {
+          cell.classList.add('double');
+        }
+        el.shareCardMiniGrid.appendChild(cell);
+      }
+    }
+
+    el.completionModal.classList.add('open');
+  }
+
+  function buildShareText() {
+    const res = currentResult;
+    const timeText = formatTimer(playElapsedMs, true);
+    const titlePrefix = res.title ? `「${res.title}」` : 'クロスワード';
+    const goalText = res.answer ? '指定の答えに到達！' : `全${res.stats.wordCount}語を完全制覇！`;
+    return `${titlePrefix}を ${timeText} でクリアしました！（${res.cols}×${res.rows} / ${goalText}） #クロスワード`;
+  }
+
+  function getShareUrlIfValid() {
+    const url = activePlayLinkUrl || (window.location.hash.startsWith('#play=') ? window.location.href : '');
+    if (url && !url.startsWith('file://') && url.length <= 1800) {
+      return url;
+    }
+    return '';
+  }
+
+  async function saveCompletionImage() {
+    try {
+      if (typeof html2canvas === 'undefined') {
+        throw new Error('画像化ライブラリ（html2canvas）が読み込まれていません。');
+      }
+      const canvas = await html2canvas(el.shareCardArea, {
+        scale: 2,
+        backgroundColor: '#ffffff',
+        useCORS: true
+      });
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('PNG形式への変換に失敗しました。');
+      downloadBlob(blob, 'crossword_clear_score.png');
+    } catch (err) {
+      showNotice(`結果画像の保存に失敗しました。\n詳細: ${err.message}`, 'error', '画像保存エラー');
+    }
+  }
+
+  function checkPlayAnswers() {
+    const toKatakana = el.optKatakana.checked;
+    const unifySmall = el.optSmallKana.checked;
+    let total = 0, correct = 0;
+
+    document.querySelectorAll('.cell-input').forEach(input => {
+      total++;
+      const val = normalizeText(input.value, toKatakana, unifySmall);
+      const ans = input.dataset.answer;
+      const cell = input.parentElement;
+      cell.classList.remove('correct', 'wrong');
+      if (val === ans) {
+        correct++;
+        cell.classList.add('correct');
+      } else if (val !== '') {
+        cell.classList.add('wrong');
+      }
+    });
+
+    showNotice(
+      `答え合わせ結果：${correct} / ${total} マス正解${correct === total ? '（完全クリア！）' : ''}`,
+      'info',
+      '採点結果'
+    );
+    checkPlayCompletion();
+  }
+
+  // =========================================================================
+  // 各種エクスポート機能（PDF / JPG / WebP / CSV / XLSX / JSON）
+  // =========================================================================
+  async function renderExportCanvas() {
+    if (typeof html2canvas === 'undefined') {
+      throw new Error('画像化ライブラリ（html2canvas）が読み込まれていません。ネット接続を確認してください。');
+    }
+
+    const wrapper = document.createElement('div');
+    wrapper.style.position = 'fixed';
+    wrapper.style.left = '-99999px';
+    wrapper.style.top = '0';
+    wrapper.style.width = '920px';
+    wrapper.style.background = '#ffffff';
+    wrapper.style.padding = '28px';
+    wrapper.style.color = '#1f2937';
+
+    const title = document.createElement('h2');
+    title.style.margin = '0 0 14px 0';
+    title.style.fontSize = '18px';
+    title.style.textAlign = 'center';
+    const modeLabel = viewMode === 'answer' ? '解答' : (viewMode === 'problem' ? '問題' : 'プレイ');
+    const baseTitle = currentResult && currentResult.title ? currentResult.title : 'クロスワードパズル';
+    title.textContent = `${baseTitle}（${modeLabel}）`;
+    wrapper.appendChild(title);
+
+    const boardClone = el.boardContainer.cloneNode(true);
+    boardClone.querySelectorAll('.highlighted').forEach(c => c.classList.remove('highlighted'));
+    boardClone.querySelectorAll('.answer-submit-row, .answer-feedback').forEach(c => c.remove());
+    boardClone.style.padding = '8px 0 18px 0';
+    wrapper.appendChild(boardClone);
+
+    const cluesClone = el.cluesPanel.cloneNode(true);
+    cluesClone.style.display = 'block';
+    cluesClone.style.border = 'none';
+    cluesClone.style.boxShadow = 'none';
+    cluesClone.style.padding = '8px 0 0 0';
+    cluesClone.querySelectorAll('.active').forEach(c => c.classList.remove('active'));
+    wrapper.appendChild(cluesClone);
+
+    document.body.appendChild(wrapper);
+    try {
+      const canvas = await html2canvas(wrapper, {
+        scale: 2,
+        backgroundColor: '#ffffff',
+        useCORS: true
+      });
+      return canvas;
+    } finally {
+      wrapper.remove();
+    }
+  }
+
+  async function exportImage(format) {
+    if (!currentResult) return;
+    try {
+      const canvas = await renderExportCanvas();
+      const mime = format === 'webp' ? 'image/webp' : 'image/jpeg';
+      const ext = format === 'webp' ? 'webp' : 'jpg';
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, mime, 0.92));
+      if (!blob) throw new Error(`${ext.toUpperCase()}形式への変換に失敗しました。`);
+      downloadBlob(blob, `crossword_${viewMode}.${ext}`);
+    } catch (err) {
+      showNotice(`画像出力に失敗しました。\n詳細: ${err.message}`, 'error', '出力エラー');
+    }
+  }
+
+  async function exportPdf() {
+    if (!currentResult) return;
+    try {
+      if (typeof window.jspdf === 'undefined' || !window.jspdf.jsPDF) {
+        throw new Error('PDF出力ライブラリ（jsPDF）が読み込まれていません。ネット接続を確認してください。');
+      }
+      const canvas = await renderExportCanvas();
+      const imgData = canvas.toDataURL('image/jpeg', 0.94);
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 10;
+      const maxW = pageW - margin * 2;
+      const maxH = pageH - margin * 2;
+
+      const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
+      const drawW = canvas.width * ratio;
+      const drawH = canvas.height * ratio;
+      const offsetX = (pageW - drawW) / 2;
+      const offsetY = margin;
+
+      pdf.addImage(imgData, 'JPEG', offsetX, offsetY, drawW, drawH);
+      pdf.save(`crossword_${viewMode}.pdf`);
+    } catch (err) {
+      showNotice(`PDF出力に失敗しました。\n詳細: ${err.message}`, 'error', 'PDF出力エラー');
+    }
+  }
+
+  function buildBoardSheetRows() {
+    const res = currentResult;
+    const frameMap = new Map();
+    res.doubleFrames.forEach(f => frameMap.set(`${f.row},${f.col}`, f.label));
+
+    const rows = [];
+    for (let r = 0; r < res.rows; r++) {
+      const line = [];
+      for (let c = 0; c < res.cols; c++) {
+        const ch = res.grid[r][c];
+        if (ch === null) {
+          line.push('■');
+        } else {
+          const num = res.numbersGrid[r][c];
+          const badge = frameMap.get(`${r},${c}`);
+          const displayChar = viewMode === 'answer' ? ch : '□';
+          const prefix = num > 0 ? `${num}:` : '';
+          const suffix = badge ? `(${badge})` : '';
+          line.push(`${prefix}${displayChar}${suffix}`);
+        }
+      }
+      rows.push(line);
+    }
+    return rows;
+  }
+
+  function buildClueSheetRows() {
+    const res = currentResult;
+    const rows = [['方向', '番号', 'カギ（ヒント）', '文字数', '答え', '分類']];
+    res.acrossClues.forEach(item => {
+      rows.push(['ヨコ', item.num, item.clue, item.word.length, viewMode === 'answer' ? item.word : '', item.genre || '']);
+    });
+    res.downClues.forEach(item => {
+      rows.push(['タテ', item.num, item.clue, item.word.length, viewMode === 'answer' ? item.word : '', item.genre || '']);
+    });
+    return rows;
+  }
+
+  function exportCsv() {
+    if (!currentResult) return;
+    try {
+      const boardRows = buildBoardSheetRows();
+      const clueRows = buildClueSheetRows();
+      const combined = [];
+      if (currentResult.title) {
+        combined.push(['【タイトル】', currentResult.title]);
+        combined.push([]);
+      }
+      combined.push(
+        ['【盤面】'],
+        ...boardRows,
+        [],
+        ['【カギ一覧】'],
+        ...clueRows
+      );
+
+      if (currentResult.answerMode === 'double' && currentResult.doubleFrames.length > 0) {
+        combined.push([]);
+        combined.push(['【二重枠の答え】', viewMode === 'answer' ? currentResult.answer : '（問題モードのため非表示）']);
+      }
+
+      const csvText = combined.map(row =>
+        row.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')
+      ).join('\r\n');
+
+      const blob = new Blob(['\uFEFF' + csvText], { type: 'text/csv;charset=utf-8;' });
+      downloadBlob(blob, `crossword_${viewMode}.csv`);
+    } catch (err) {
+      showNotice(`CSV出力に失敗しました。\n詳細: ${err.message}`, 'error', 'CSV出力エラー');
+    }
+  }
+
+  function exportXlsx() {
+    if (!currentResult) return;
+    try {
+      if (typeof XLSX === 'undefined') {
+        throw new Error('Excel出力ライブラリ（SheetJS）が読み込まれていません。ネット接続を確認してください。');
+      }
+      const wb = XLSX.utils.book_new();
+
+      const wsBoard = XLSX.utils.aoa_to_sheet(buildBoardSheetRows());
+      XLSX.utils.book_append_sheet(wb, wsBoard, '盤面');
+
+      const wsClues = XLSX.utils.aoa_to_sheet(buildClueSheetRows());
+      XLSX.utils.book_append_sheet(wb, wsClues, 'カギ一覧');
+
+      const summaryRows = [
+        ['項目', '値'],
+        ['タイトル', currentResult.title || 'なし'],
+        ['盤面サイズ', `${currentResult.cols} × ${currentResult.rows}`],
+        ['配置語数', currentResult.stats.wordCount],
+        ['交差マス数', currentResult.stats.crossCells],
+        ['充填率(%)', currentResult.stats.density],
+        ['指定答え', currentResult.answer || 'なし'],
+        ['出力モード', viewMode === 'answer' ? '解答' : '問題']
+      ];
+      const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+      XLSX.utils.book_append_sheet(wb, wsSummary, 'サマリー');
+
+      XLSX.writeFile(wb, `crossword_${viewMode}.xlsx`);
+    } catch (err) {
+      showNotice(`XLSX出力に失敗しました。\n詳細: ${err.message}`, 'error', 'XLSX出力エラー');
+    }
+  }
+
+  function exportJson() {
+    if (!currentResult) return;
+    if (!document.body.classList.contains('shared-play-mode')) {
+      currentResult.title = el.puzzleTitleInput.value.trim();
+    }
+    const blob = new Blob([JSON.stringify(currentResult, null, 2)], { type: 'application/json' });
+    downloadBlob(blob, 'crossword_result.json');
+  }
+
+  function downloadTemplateCsv() {
+    const lines = SAMPLE_TABLE.slice(0, 12).map(row =>
+      row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')
+    );
+    const bom = '\uFEFF';
+    const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    downloadBlob(blob, 'crossword_template.csv');
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // イベント登録
+  el.dropZone.addEventListener('click', () => el.fileInput.click());
+  el.fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+  el.dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    el.dropZone.classList.add('dragover');
+  });
+  el.dropZone.addEventListener('dragleave', () => el.dropZone.classList.remove('dragover'));
+  el.dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    el.dropZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+  });
+
+  el.btnLoadSample.addEventListener('click', () => {
+    loadTableRows(SAMPLE_TABLE, '内蔵サンプルデータ');
+    el.answerInput.value = 'サッポロ';
+  });
+  el.btnDownloadTemplate.addEventListener('click', downloadTemplateCsv);
+
+  // タイトル入力のリアルタイム反映
+  el.puzzleTitleInput.addEventListener('input', () => {
+    if (currentResult && !document.body.classList.contains('shared-play-mode')) {
+      currentResult.title = el.puzzleTitleInput.value.trim();
+      updatePuzzleTitleDisplay();
+    }
+  });
+
+  // 保存・読込イベント
+  el.btnSavePuzzle.addEventListener('click', saveCurrentPuzzle);
+  el.btnSavePuzzleToolbar.addEventListener('click', saveCurrentPuzzle);
+  el.btnLoadSavedPuzzle.addEventListener('click', loadSelectedSavedPuzzle);
+  el.btnDeleteSavedPuzzle.addEventListener('click', deleteSelectedSavedPuzzle);
+  el.btnImportJson.addEventListener('click', () => el.jsonFileInput.click());
+  el.jsonFileInput.addEventListener('change', (e) => handleJsonImportFile(e.target.files[0]));
+
+  // ツリー一括操作ボタン
+  el.btnTreeCheckAll.addEventListener('click', () => {
+    if (!genreTreeRoot) return;
+    genreTreeRoot.children.forEach(node => setNodeCheckedRecursive(node, true));
+    updateTreeSummary();
+  });
+  el.btnTreeUncheckAll.addEventListener('click', () => {
+    if (!genreTreeRoot) return;
+    genreTreeRoot.children.forEach(node => setNodeCheckedRecursive(node, false));
+    updateTreeSummary();
+  });
+  el.btnTreeExpandAll.addEventListener('click', () => {
+    treeNodesByKey.forEach(node => setNodeExpanded(node, true));
+  });
+  el.btnTreeCollapseAll.addEventListener('click', () => {
+    treeNodesByKey.forEach(node => setNodeExpanded(node, false));
+  });
+
+  el.btnGenerate.addEventListener('click', startGeneration);
+  el.btnCancel.addEventListener('click', () => {
+    finishGeneration();
+    showNotice('計算を中止しました。', 'info', '中止');
+  });
+
+  [
+    [el.tabAnswer, 'answer'],
+    [el.tabProblem, 'problem'],
+    [el.tabPlay, 'play']
+  ].forEach(([btn, mode]) => {
+    btn.addEventListener('click', () => {
+      viewMode = mode;
+      [el.tabAnswer, el.tabProblem, el.tabPlay].forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      hideNotice();
+      if (mode === 'play') {
+        resetPlayTimer();
+        renderResult();
+        if (currentResult) startPlayTimer();
+      } else {
+        stopPlayTimer();
+        renderResult();
+      }
+    });
+  });
+
+  el.btnCheckPlay.addEventListener('click', checkPlayAnswers);
+  el.btnCreatePlayLink.addEventListener('click', createPlayLink);
+  el.btnCopyPlayLink.addEventListener('click', () => {
+    if (!el.playLinkInput.value) return;
+    el.playLinkInput.select();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(el.playLinkInput.value).then(() => {
+        showNotice('プレイリンクをコピーしました。', 'info', 'コピー完了');
+      });
+    } else {
+      document.execCommand('copy');
+      showNotice('プレイリンクをコピーしました。', 'info', 'コピー完了');
+    }
+  });
+  el.btnOpenPlayLink.addEventListener('click', () => {
+    if (el.playLinkInput.value) window.open(el.playLinkInput.value, '_blank');
+  });
+  el.btnClosePlayLinkBar.addEventListener('click', () => {
+    el.playLinkBar.classList.remove('visible');
+  });
+  el.btnExitSharedPlay.addEventListener('click', () => {
+    document.body.classList.remove('shared-play-mode');
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    el.puzzleTitleInput.value = currentResult ? (currentResult.title || '') : '';
+    viewMode = 'answer';
+    [el.tabAnswer, el.tabProblem, el.tabPlay].forEach(b => b.classList.remove('active'));
+    el.tabAnswer.classList.add('active');
+    stopPlayTimer();
+    renderResult();
+  });
+
+  // 文字入力モーダルイベント
+  el.wordModalInput.addEventListener('input', updateWordModalPreviewBoxes);
+  el.wordModalInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      applyWordModalToBoard();
+    } else if (e.key === 'Escape') {
+      closeWordInputModal();
+    }
+  });
+  el.btnApplyWordModal.addEventListener('click', applyWordModalToBoard);
+  el.btnClearWordModal.addEventListener('click', clearWordFromModal);
+  el.btnCancelWordModal.addEventListener('click', closeWordInputModal);
+  el.btnCloseWordModal.addEventListener('click', closeWordInputModal);
+  el.wordInputModal.addEventListener('click', (e) => {
+    if (e.target === el.wordInputModal) closeWordInputModal();
+  });
+
+  // 完了モーダルイベント
+  const closeCompletion = () => el.completionModal.classList.remove('open');
+  el.btnCloseCompletionModal.addEventListener('click', closeCompletion);
+  el.btnDoneCompletionModal.addEventListener('click', closeCompletion);
+  el.completionModal.addEventListener('click', (e) => {
+    if (e.target === el.completionModal) closeCompletion();
+  });
+  el.btnSaveScoreImage.addEventListener('click', saveCompletionImage);
+  el.btnCopyScoreText.addEventListener('click', () => {
+    const shareUrl = getShareUrlIfValid();
+    const text = shareUrl ? `${buildShareText()}\n${shareUrl}` : buildShareText();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        showNotice('クリア結果をクリップボードにコピーしました！', 'info', 'コピー完了');
+      });
+    }
+  });
+  el.btnShareX.addEventListener('click', () => {
+    const text = encodeURIComponent(buildShareText());
+    const shareUrl = getShareUrlIfValid();
+    const urlParam = shareUrl ? `&url=${encodeURIComponent(shareUrl)}` : '';
+    window.open(`https://twitter.com/intent/tweet?text=${text}${urlParam}`, '_blank', 'noopener');
+  });
+  el.btnShareLine.addEventListener('click', () => {
+    const shareUrl = getShareUrlIfValid();
+    const msg = shareUrl ? `${buildShareText()}\n${shareUrl}` : buildShareText();
+    window.open(`https://line.me/R/share?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+  });
+
+  el.btnExportPdf.addEventListener('click', exportPdf);
+  el.btnExportJpg.addEventListener('click', () => exportImage('jpg'));
+  el.btnExportWebp.addEventListener('click', () => exportImage('webp'));
+  el.btnExportCsv.addEventListener('click', exportCsv);
+  el.btnExportXlsx.addEventListener('click', exportXlsx);
+  el.btnExportJson.addEventListener('click', exportJson);
+  el.btnPrint.addEventListener('click', () => window.print());
+
+  // PWA インストール促進 & Service Worker 登録（file:// 環境ではスキップ）
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    el.btnInstallPwa.style.display = 'inline-block';
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    el.btnInstallPwa.style.display = 'none';
+  });
+
+  el.btnInstallPwa.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    el.btnInstallPwa.style.display = 'none';
+  });
+
+  if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+        // Service Worker未対応・非HTTPS環境では通常Webアプリとして動作継続
+      });
+    });
+  }
+
+  // 初期化：保存一覧読込 & URLハッシュにプレイリンクがあれば自動起動
+  renderSavedPuzzlesSelect();
+  window.addEventListener('hashchange', tryLoadPlayLinkFromHash);
+  tryLoadPlayLinkFromHash();
+})();
+</script>
+</body>
+</html>
