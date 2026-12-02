@@ -1,10 +1,12 @@
 "use strict";
 
-const CACHE_NAME = "crossword-studio-v1";
+const CACHE_NAME = "crossword-studio-v2";
 const PRECACHE_URLS = [
   "./",
   "./manifest.webmanifest",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon-192.png",
+  "./icon-512.png"
 ];
 
 const CDN_HOSTS = new Set([
