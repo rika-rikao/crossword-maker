@@ -67,18 +67,19 @@
 
     .app-layout {
       display: grid;
-      grid-template-columns: 350px 1fr;
+      grid-template-columns: 330px 1fr 300px;
       gap: 20px;
       padding: 20px;
-      max-width: 1500px;
+      max-width: 1680px;
       margin: 0 auto;
+      align-items: start;
     }
 
-    @media (max-width: 960px) {
+    @media (max-width: 1180px) {
       .app-layout { grid-template-columns: 1fr; }
     }
 
-    /* 共有プレイリンクからの起動時レイアウト */
+    /* 共有プレイリンクからの起動時レイアウト（プレイ専用・作問スタジオや出力系UIは非表示） */
     body.shared-play-mode .app-layout {
       grid-template-columns: 1fr;
       max-width: 980px;
@@ -87,23 +88,16 @@
     body.shared-play-mode .sidebar,
     body.shared-play-mode #tabAnswer,
     body.shared-play-mode #tabProblem,
-    body.shared-play-mode #btnSavePuzzleToolbar {
+    body.shared-play-mode #btnSavePuzzleToolbar,
+    body.shared-play-mode #btnCreatePlayLink,
+    body.shared-play-mode #btnExportPdf,
+    body.shared-play-mode #btnExportJpg,
+    body.shared-play-mode #btnExportWebp,
+    body.shared-play-mode #btnExportCsv,
+    body.shared-play-mode #btnExportXlsx,
+    body.shared-play-mode #btnPrint,
+    body.shared-play-mode #playLinkBar {
       display: none !important;
-    }
-
-    #btnExitSharedPlay {
-      display: none;
-      background: #374151;
-      color: #fff;
-      border-color: #4b5563;
-    }
-
-    #btnExitSharedPlay:hover {
-      background: #4b5563;
-    }
-
-    body.shared-play-mode #btnExitSharedPlay {
-      display: inline-block;
     }
 
     #btnInstallPwa {
@@ -461,6 +455,7 @@
       display: flex;
       flex-direction: column;
       gap: 16px;
+      min-width: 0;
     }
 
     .toolbar {
@@ -1114,7 +1109,6 @@
   </div>
   <div style="display:flex; gap:8px; align-items:center;">
     <button id="btnInstallPwa" class="btn-sm" type="button">アプリとしてインストール</button>
-    <button id="btnExitSharedPlay" class="btn-sm" type="button">作問スタジオを開く</button>
   </div>
 </header>
 
@@ -1229,31 +1223,9 @@
         </div>
       </div>
     </section>
-
-    <section class="panel">
-      <h2 class="section-title">3. 生成データの保存・読込</h2>
-      <div class="btn-row" style="margin-top:0; margin-bottom:10px;">
-        <button id="btnSavePuzzle" class="btn-success btn-sm" type="button" disabled>現在のクロスワードを保存</button>
-        <button id="btnImportJson" class="btn-sm" type="button">JSONから読込</button>
-        <input id="jsonFileInput" type="file" accept=".json,application/json" style="display:none;" />
-      </div>
-      <div class="form-group" style="margin-bottom:8px;">
-        <label for="savedPuzzleSelect">ブラウザ保存済みデータ</label>
-        <select id="savedPuzzleSelect" disabled>
-          <option value="">（保存されたデータはありません）</option>
-        </select>
-      </div>
-      <div class="btn-row" style="margin-top:0;">
-        <button id="btnLoadSavedPuzzle" class="btn-sm btn-primary" type="button" disabled>読込</button>
-        <button id="btnDeleteSavedPuzzle" class="btn-sm" type="button" disabled>削除</button>
-      </div>
-      <p style="margin:8px 0 0 0; font-size:0.74rem; color:var(--muted);">
-        ※読み込んだクロスワードから「プレイリンク作成」を押すと、同じプレイリンクをいつでも再発行できます。
-      </p>
-    </section>
   </aside>
 
-  <!-- 右メインエリア：盤面＆カギ -->
+  <!-- 中央メインエリア：盤面＆カギ -->
   <main class="workspace">
     <section class="panel">
       <div class="toolbar">
@@ -1277,7 +1249,6 @@
           <button id="btnExportWebp" class="btn-sm" type="button" disabled>WebP出力</button>
           <button id="btnExportCsv" class="btn-sm" type="button" disabled>CSV出力</button>
           <button id="btnExportXlsx" class="btn-sm" type="button" disabled>XLSX出力</button>
-          <button id="btnExportJson" class="btn-sm" type="button" disabled>JSON出力</button>
           <button id="btnPrint" class="btn-sm" type="button" disabled>印刷</button>
         </div>
       </div>
@@ -1315,6 +1286,33 @@
       </div>
     </section>
   </main>
+
+  <!-- 右サイドバー：生成データの保存・読込 -->
+  <aside class="sidebar right-sidebar">
+    <section class="panel">
+      <h2 class="section-title">3. 生成データの保存・読込</h2>
+      <div class="btn-row" style="margin-top:0; margin-bottom:10px;">
+        <button id="btnSavePuzzle" class="btn-success btn-sm" type="button" disabled>現在のクロスワードを保存</button>
+        <button id="btnExportJson" class="btn-sm" type="button" disabled>JSONとして保存</button>
+        <button id="btnImportJson" class="btn-sm" type="button">JSONから読込</button>
+        <input id="jsonFileInput" type="file" accept=".json,application/json" style="display:none;" />
+      </div>
+      <div class="form-group" style="margin-bottom:8px;">
+        <label for="savedPuzzleSelect">ブラウザ保存済みデータ</label>
+        <select id="savedPuzzleSelect" disabled>
+          <option value="">（保存されたデータはありません）</option>
+        </select>
+      </div>
+      <div class="btn-row" style="margin-top:0;">
+        <button id="btnLoadSavedPuzzle" class="btn-sm btn-primary" type="button" disabled>読込</button>
+        <button id="btnDeleteSavedPuzzle" class="btn-sm" type="button" disabled>削除</button>
+      </div>
+      <p style="margin:8px 0 0 0; font-size:0.74rem; color:var(--muted);">
+        ※「JSONとして保存」では盤面・設定に加え、使用した単語データ（CSV等の内容）もデータベースとして保存され、再読込してそのまま再生成できます。<br>
+        ※読み込んだクロスワードから「プレイリンク作成」を押すと、同じプレイリンクをいつでも再発行できます。
+      </p>
+    </section>
+  </aside>
 </div>
 
 <!-- プレイ用：カギ／盤面文字入力モーダル -->
@@ -2130,7 +2128,8 @@ self.onmessage = function (e) {
   const SAVED_PUZZLES_STORAGE_KEY = 'crossword_studio_saved_puzzles_v1';
 
   // 状態管理
-  let rawRows = []; // [{ rawWord, clue, category, genre, theme, pathKey, displayGenre }]
+  let rawRows = []; // [{ rawWord, clue, category, genre, theme, levels, pathKey, displayGenre }]
+  let currentSourceName = '';
   let genreTreeRoot = null;
   let treeNodesByKey = new Map(); // pathKey -> node
   let currentResult = null;
@@ -2197,7 +2196,6 @@ self.onmessage = function (e) {
     btnOpenPlayLink: document.getElementById('btnOpenPlayLink'),
     btnClosePlayLinkBar: document.getElementById('btnClosePlayLinkBar'),
     btnInstallPwa: document.getElementById('btnInstallPwa'),
-    btnExitSharedPlay: document.getElementById('btnExitSharedPlay'),
     btnExportPdf: document.getElementById('btnExportPdf'),
     btnExportJpg: document.getElementById('btnExportJpg'),
     btnExportWebp: document.getElementById('btnExportWebp'),
@@ -2347,6 +2345,21 @@ self.onmessage = function (e) {
     return { wordCol, clueCol, catCol, genreCol, themeCol };
   }
 
+  function buildNormalizedRow(rawWord, clue, cat, gen, thm) {
+    const levels = [cat, gen, thm].filter(v => v.length > 0);
+    if (levels.length === 0) levels.push('未分類');
+    return {
+      rawWord,
+      clue: clue || '（ヒント未設定）',
+      category: cat,
+      genre: gen,
+      theme: thm,
+      levels,
+      pathKey: levels.join('\u001F'),
+      displayGenre: levels.join(' / ')
+    };
+  }
+
   function loadTableRows(table, sourceName) {
     if (!table || table.length < 2) {
       showFileStatus(
@@ -2384,20 +2397,7 @@ self.onmessage = function (e) {
       const gen = genreCol !== -1 ? String(row[genreCol] ?? '').trim() : '';
       const thm = themeCol !== -1 ? String(row[themeCol] ?? '').trim() : '';
 
-      // 未記載の階層は無視し、存在する階層のみでパスを構築
-      const levels = [cat, gen, thm].filter(v => v.length > 0);
-      if (levels.length === 0) levels.push('未分類');
-
-      parsed.push({
-        rawWord: w,
-        clue: c || '（ヒント未設定）',
-        category: cat,
-        genre: gen,
-        theme: thm,
-        levels,
-        pathKey: levels.join('\u001F'),
-        displayGenre: levels.join(' / ')
-      });
+      parsed.push(buildNormalizedRow(w, c, cat, gen, thm));
     }
 
     if (parsed.length === 0) {
@@ -2409,6 +2409,7 @@ self.onmessage = function (e) {
     }
 
     rawRows = parsed;
+    currentSourceName = sourceName;
     buildAndRenderGenreTree();
 
     const hierarchyInfo = [];
@@ -2472,6 +2473,23 @@ self.onmessage = function (e) {
     el.btnTreeUncheckAll.disabled = false;
     el.btnTreeExpandAll.disabled = false;
     el.btnTreeCollapseAll.disabled = false;
+    updateTreeSummary();
+  }
+
+  function applyTreeCheckedKeys(checkedKeyList) {
+    if (!Array.isArray(checkedKeyList) || treeNodesByKey.size === 0) return;
+    const checkedSet = new Set(checkedKeyList);
+    const nodes = Array.from(treeNodesByKey.values());
+    nodes.forEach(node => {
+      node.checked = checkedSet.has(node.key);
+      if (node.checkboxEl) {
+        node.checkboxEl.checked = node.checked;
+        node.checkboxEl.indeterminate = false;
+      }
+    });
+    nodes.sort((a, b) => b.depth - a.depth).forEach(node => {
+      updateAncestorsState(node.parent);
+    });
     updateTreeSummary();
   }
 
@@ -2939,6 +2957,97 @@ self.onmessage = function (e) {
   }
 
   // =========================================================================
+  // プロジェクトデータ構築・復元（生成結果 ＋ CSV等データベース ＋ 作問設定）
+  // =========================================================================
+  function buildProjectData() {
+    if (!document.body.classList.contains('shared-play-mode') && currentResult) {
+      currentResult.title = el.puzzleTitleInput.value.trim();
+    }
+    const selectedKeys = getSelectedPathKeys();
+
+    return {
+      format: 'crossword-studio-project',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      puzzle: currentResult ? JSON.parse(JSON.stringify(currentResult)) : null,
+      database: {
+        sourceName: currentSourceName || (rawRows.length > 0 ? '読み込んだ単語データ' : ''),
+        columns: ['ワード', 'ヒント', 'カテゴリー', 'ジャンル', 'テーマ'],
+        totalCount: rawRows.length,
+        selectedTreeKeys: Array.from(selectedKeys),
+        records: rawRows.map(r => ({
+          word: r.rawWord,
+          clue: r.clue,
+          category: r.category,
+          genre: r.genre,
+          theme: r.theme,
+          selected: isRowSelected(r, selectedKeys)
+        }))
+      },
+      settings: {
+        title: el.puzzleTitleInput.value.trim(),
+        answer: el.answerInput.value,
+        answerMode: el.answerMode.value,
+        gridSize: el.gridSize.value,
+        targetWords: el.targetWords.value,
+        timeLimit: el.timeLimit.value,
+        optKatakana: el.optKatakana.checked,
+        optSmallKana: el.optSmallKana.checked,
+        optFallbackGenre: el.optFallbackGenre.checked
+      }
+    };
+  }
+
+  function restoreDatabaseAndSettings(project, fallbackLabel) {
+    let restoredDb = false;
+
+    if (project.settings && typeof project.settings === 'object') {
+      const s = project.settings;
+      if (typeof s.title === 'string') el.puzzleTitleInput.value = s.title;
+      if (typeof s.answer === 'string') el.answerInput.value = s.answer;
+      if (s.answerMode) el.answerMode.value = s.answerMode;
+      if (s.gridSize) el.gridSize.value = String(s.gridSize);
+      if (s.targetWords) el.targetWords.value = String(s.targetWords);
+      if (s.timeLimit) el.timeLimit.value = String(s.timeLimit);
+      if (typeof s.optKatakana === 'boolean') el.optKatakana.checked = s.optKatakana;
+      if (typeof s.optSmallKana === 'boolean') el.optSmallKana.checked = s.optSmallKana;
+      if (typeof s.optFallbackGenre === 'boolean') el.optFallbackGenre.checked = s.optFallbackGenre;
+    }
+
+    if (project.database && Array.isArray(project.database.records) && project.database.records.length > 0) {
+      const restoredRows = [];
+      for (const rec of project.database.records) {
+        if (!rec || !rec.word) continue;
+        const w = String(rec.word).trim();
+        if (!w) continue;
+        const c = String(rec.clue ?? '').trim();
+        const cat = String(rec.category ?? '').trim();
+        const gen = String(rec.genre ?? '').trim();
+        const thm = String(rec.theme ?? '').trim();
+        restoredRows.push(buildNormalizedRow(w, c, cat, gen, thm));
+      }
+
+      if (restoredRows.length > 0) {
+        rawRows = restoredRows;
+        currentSourceName = project.database.sourceName || fallbackLabel;
+        buildAndRenderGenreTree();
+        if (Array.isArray(project.database.selectedTreeKeys)) {
+          applyTreeCheckedKeys(project.database.selectedTreeKeys);
+        }
+        showFileStatus(
+          true,
+          `データベース復元: ${currentSourceName}（${restoredRows.length}件）\n` +
+          `設定・分類ツリーの状態も復元されました。このまま再生成も可能です。`
+        );
+        el.btnGenerate.disabled = false;
+        restoredDb = true;
+      }
+    }
+
+    return restoredDb;
+  }
+
+  // =========================================================================
   // 生成済みクロスワードの保存・読込（ブラウザ保存 & JSON復元）
   // =========================================================================
   function getSavedPuzzlesList() {
@@ -2982,7 +3091,8 @@ self.onmessage = function (e) {
       const opt = document.createElement('option');
       opt.value = item.id;
       const titleText = item.title || '無題のクロスワード';
-      const sizeText = item.data ? `${item.data.cols}×${item.data.rows}` : '';
+      const puzzleObj = item.project && item.project.puzzle ? item.project.puzzle : item.data;
+      const sizeText = puzzleObj ? `${puzzleObj.cols}×${puzzleObj.rows}` : '';
       const dateText = formatSavedAt(item.savedAt);
       opt.textContent = `${titleText} [${sizeText}] (${dateText})`;
       el.savedPuzzleSelect.appendChild(opt);
@@ -3003,17 +3113,27 @@ self.onmessage = function (e) {
       if (!document.body.classList.contains('shared-play-mode')) {
         currentResult.title = el.puzzleTitleInput.value.trim();
       }
-      const snapshot = JSON.parse(JSON.stringify(currentResult));
+      const projectSnapshot = buildProjectData();
+      const snapshot = projectSnapshot.puzzle;
       const list = getSavedPuzzlesList();
       const id = `cw_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const entry = {
         id,
         title: snapshot.title || '無題のクロスワード',
         savedAt: new Date().toISOString(),
-        data: snapshot
+        data: snapshot,
+        project: projectSnapshot
       };
       list.unshift(entry);
-      setSavedPuzzlesList(list);
+
+      try {
+        setSavedPuzzlesList(list);
+      } catch {
+        // データベースを含めると容量超過する場合は盤面データのみでリトライ
+        delete entry.project;
+        setSavedPuzzlesList(list);
+      }
+
       renderSavedPuzzlesSelect(id);
       updatePuzzleTitleDisplay();
       showNotice(
@@ -3023,14 +3143,14 @@ self.onmessage = function (e) {
       );
     } catch (err) {
       showNotice(
-        `ブラウザへの保存に失敗しました（容量上限またはプライベートブラウズ設定の可能性があります）。\nJSON出力での保存もお試しください。\n詳細: ${err.message}`,
+        `ブラウザへの保存に失敗しました（容量上限またはプライベートブラウズ設定の可能性があります）。\n「JSONとして保存」での保存もお試しください。\n詳細: ${err.message}`,
         'error',
         '保存エラー'
       );
     }
   }
 
-  function applyLoadedPuzzle(data, sourceLabel) {
+  function applyLoadedPuzzle(data, sourceLabel, dbRestored = false) {
     if (!data || !Array.isArray(data.grid) || !Array.isArray(data.numbersGrid) ||
         !Array.isArray(data.acrossClues) || !Array.isArray(data.downClues) ||
         typeof data.rows !== 'number' || typeof data.cols !== 'number') {
@@ -3054,8 +3174,12 @@ self.onmessage = function (e) {
     renderResult();
     if (viewMode === 'play') startPlayTimer();
 
+    const extraMsg = dbRestored
+      ? '\n単語データベースと作問設定も復元されたため、そのまま再生成も可能です。'
+      : '';
+
     showNotice(
-      `${sourceLabel}からクロスワードを読み込みました。\n「プレイリンク作成」を押すと、同じプレイリンクを再発行できます。`,
+      `${sourceLabel}からクロスワードを読み込みました。\n「プレイリンク作成」を押すと、同じプレイリンクを再発行できます。${extraMsg}`,
       'info',
       '読込完了'
     );
@@ -3066,12 +3190,18 @@ self.onmessage = function (e) {
     if (!id) return;
     const list = getSavedPuzzlesList();
     const target = list.find(x => x.id === id);
-    if (!target || !target.data) {
+    if (!target || (!target.data && !target.project)) {
       showNotice('選択された保存データが見つかりませんでした。', 'error', '読込エラー');
       renderSavedPuzzlesSelect();
       return;
     }
-    applyLoadedPuzzle(target.data, `保存データ「${target.title}」`);
+    let dbRestored = false;
+    let puzzleData = target.data;
+    if (target.project) {
+      dbRestored = restoreDatabaseAndSettings(target.project, `保存データ「${target.title}」`);
+      if (target.project.puzzle) puzzleData = target.project.puzzle;
+    }
+    applyLoadedPuzzle(puzzleData, `保存データ「${target.title}」`, dbRestored);
   }
 
   function deleteSelectedSavedPuzzle() {
@@ -3092,7 +3222,29 @@ self.onmessage = function (e) {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      applyLoadedPuzzle(parsed, `JSONファイル（${file.name}）`);
+      const isProject = parsed && (
+        parsed.format === 'crossword-studio-project' ||
+        parsed.puzzle !== undefined ||
+        parsed.database !== undefined
+      );
+
+      if (isProject) {
+        const dbRestored = restoreDatabaseAndSettings(parsed, file.name);
+        if (parsed.puzzle) {
+          applyLoadedPuzzle(parsed.puzzle, `プロジェクトJSON（${file.name}）`, dbRestored);
+        } else if (dbRestored) {
+          showNotice(
+            `プロジェクトJSON（${file.name}）から単語データベースと設定を読み込みました。\n「クロスワードを生成する」を押して盤面を作成できます。`,
+            'info',
+            'データベース読込完了'
+          );
+        } else {
+          showNotice('JSON内に有効なクロスワードまたはデータベースが見つかりませんでした。', 'error', 'JSON読込エラー');
+        }
+      } else {
+        // 旧形式（盤面単体JSON）の後方互換読込
+        applyLoadedPuzzle(parsed, `JSONファイル（${file.name}）`, false);
+      }
     } catch (err) {
       showNotice(`JSONファイルの読み込みに失敗しました。\n詳細: ${err.message}`, 'error', 'JSON読込エラー');
     } finally {
@@ -3885,7 +4037,7 @@ self.onmessage = function (e) {
   }
 
   // =========================================================================
-  // 各種エクスポート機能（PDF / JPG / WebP / CSV / XLSX / JSON）
+  // 各種エクスポート機能（PDF / JPG / WebP / CSV / XLSX / JSONプロジェクト）
   // =========================================================================
   async function renderExportCanvas() {
     if (typeof html2canvas === 'undefined') {
@@ -4088,11 +4240,9 @@ self.onmessage = function (e) {
 
   function exportJson() {
     if (!currentResult) return;
-    if (!document.body.classList.contains('shared-play-mode')) {
-      currentResult.title = el.puzzleTitleInput.value.trim();
-    }
-    const blob = new Blob([JSON.stringify(currentResult, null, 2)], { type: 'application/json' });
-    downloadBlob(blob, 'crossword_result.json');
+    const projectData = buildProjectData();
+    const blob = new Blob([JSON.stringify(projectData, null, 2)], { type: 'application/json' });
+    downloadBlob(blob, 'crossword_project.json');
   }
 
   function downloadTemplateCsv() {
@@ -4223,16 +4373,6 @@ self.onmessage = function (e) {
   });
   el.btnClosePlayLinkBar.addEventListener('click', () => {
     el.playLinkBar.classList.remove('visible');
-  });
-  el.btnExitSharedPlay.addEventListener('click', () => {
-    document.body.classList.remove('shared-play-mode');
-    history.replaceState(null, '', window.location.pathname + window.location.search);
-    el.puzzleTitleInput.value = currentResult ? (currentResult.title || '') : '';
-    viewMode = 'answer';
-    [el.tabAnswer, el.tabProblem, el.tabPlay].forEach(b => b.classList.remove('active'));
-    el.tabAnswer.classList.add('active');
-    stopPlayTimer();
-    renderResult();
   });
 
   // 文字入力モーダルイベント
