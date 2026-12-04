@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>クロスワード作成アプリ かんたんガイド</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f3ec; --paper:#fffdf8; --ink:#1c2321; --muted:#5c6662; --line:#ddd6c7;
+  --accent:#0f766e; --accent-ink:#0b4f4a; --accent-soft:#e0f2ef;
+  --warm:#d95d28; --warm-soft:#fdeee6; --gold:#e9a319; --gold-soft:#fdf3d7;
+  --black-cell:#22252a; --grid-line:#c9c2b2;
+  --excel-head:#e8ece9; --excel-sel:#0f766e;
+  --shadow:0 10px 30px rgba(28,35,33,.08);
+  --radius:18px;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#171a19; --paper:#222625; --ink:#f0ede6; --muted:#a8b0ac; --line:#3a403d;
+  --accent:#2dd4bf; --accent-ink:#99f6e4; --accent-soft:#123a36; --warm:#fb8a4b; --warm-soft:#3d2417;
+  --gold-soft:#3a3013; --black-cell:#0c0d0f; --grid-line:#444a47; --excel-head:#2c3230; --shadow:0 10px 30px rgba(0,0,0,.35);}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans JP",system-ui,sans-serif;line-height:1.75;font-size:16px}
+h1,h2,h3,.maru{font-family:"Zen Maru Gothic","Noto Sans JP",sans-serif}
+img{max-width:100%}
+a{color:var(--accent-ink)}
+button{min-height:44px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 18px 64px}
+.topnav{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topnav-in{max-width:1120px;margin:0 auto;padding:10px 18px;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+.topnav-in::-webkit-scrollbar{display:none}
+.topnav a{white-space:nowrap;text-decoration:none;color:var(--ink);font-weight:700;font-size:.86rem;padding:10px 14px;border-radius:999px;border:1px solid var(--line);background:var(--paper);min-height:40px;display:inline-flex;align-items:center}
+.topnav a:hover{border-color:var(--accent);color:var(--accent-ink)}
+/* hero */
+.hero{padding:36px 0 8px;display:grid;grid-template-columns:1.15fr .85fr;gap:28px;align-items:center}
+.hero h1{font-size:clamp(1.9rem,5vw,3.1rem);line-height:1.25;margin:.2em 0 .35em;font-weight:900}
+.hero h1 .hl{background:linear-gradient(transparent 62%, var(--gold-soft) 62%);padding:0 .08em}
+.lead{color:var(--muted);font-size:1.02rem;margin:0 0 18px}
+.lead strong{color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:8px;background:var(--accent-soft);color:var(--accent-ink);font-weight:800;font-size:.82rem;padding:7px 13px;border-radius:999px}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--accent);display:inline-block}
+.hero-cta{display:flex;flex-wrap:wrap;gap:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px 20px;border-radius:12px;font-weight:800;text-decoration:none;border:1.5px solid var(--ink);font-size:.95rem}
+.btn-main{background:var(--ink);color:var(--paper)}
+.btn-sub{background:var(--paper);color:var(--ink)}
+.mini-board{background:var(--paper);border:1.5px solid var(--ink);border-radius:var(--radius);box-shadow:6px 6px 0 var(--ink);padding:18px}
+.mini-board p{margin:10px 0 0;font-size:.85rem;color:var(--muted);text-align:center;font-weight:700}
+.cw{display:grid;grid-template-columns:repeat(5,1fr);gap:0;border:2.5px solid var(--black-cell);border-radius:6px;overflow:hidden;aspect-ratio:5/4}
+.cw div{border:.5px solid var(--grid-line);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:clamp(1rem,3vw,1.45rem);background:var(--paper);position:relative;aspect-ratio:1}
+.cw div.b{background:var(--black-cell)}
+.cw div .n{position:absolute;top:2px;left:4px;font-size:.58rem;color:var(--warm);font-weight:900}
+.cw div.fill{background:var(--accent-soft);color:var(--accent-ink)}
+.cw div.dbl,.board div.dbl{box-shadow:inset 0 0 0 3px var(--paper),inset 0 0 0 6px var(--warm);background:var(--gold-soft)}
+.cw div .ab,.board div .ab{position:absolute;bottom:2px;right:2px;font-size:.58rem;line-height:1;background:var(--warm);color:#fff;font-weight:900;border-radius:4px;padding:2px 4px}
+.board div .ab{font-size:.6rem}
+.steps3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 6px}
+.step3{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:var(--shadow)}
+.step3 b.num{display:inline-flex;width:30px;height:30px;border-radius:50%;background:var(--warm);color:#fff;align-items:center;justify-content:center;font-size:.95rem;margin-bottom:6px}
+.step3 h3{margin:2px 0 4px;font-size:1rem}
+.step3 p{margin:0;font-size:.88rem;color:var(--muted)}
+/* sections */
+section{margin-top:52px}
+.sec-head{display:flex;gap:14px;align-items:flex-start;margin-bottom:18px}
+.sec-no{flex:0 0 auto;width:44px;height:44px;border-radius:12px;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;font-family:"Zen Maru Gothic";font-weight:900;font-size:1.15rem}
+.sec-head h2{margin:0;font-size:clamp(1.35rem,3.4vw,1.8rem);line-height:1.35}
+.sec-head p{margin:4px 0 0;color:var(--muted);font-size:.94rem}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px}
+/* ===== MOCK APP ===== */
+.mock{border:2px solid var(--ink);border-radius:16px;overflow:hidden;background:var(--bg);box-shadow:8px 8px 0 color-mix(in srgb,var(--ink) 16%,transparent)}
+.mock-head{background:var(--ink);color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.mock-head .t{font-family:"Zen Maru Gothic";font-weight:900;font-size:1.02rem;display:flex;align-items:center;gap:9px}
+.mock-head .t .sq{width:20px;height:20px;display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.mock-head .t .sq i{background:#fff;border-radius:2px}.mock-head .t .sq i:nth-child(2){background:var(--black-cell);outline:1px solid #fff}
+.mock-head .t .sq i:nth-child(3){background:var(--black-cell);outline:1px solid #fff}
+.fake-btn{position:relative;border:1.5px solid var(--line);background:var(--paper);color:var(--ink);border-radius:9px;padding:8px 12px;font-weight:700;font-size:.8rem;display:inline-flex;align-items:center;gap:6px;min-height:38px}
+.fake-btn.dark{background:#fff;color:#1c2321;border-color:#fff;padding-right:30px}
+.fake-btn.primary{background:var(--warm);border-color:var(--warm);color:#fff;font-size:.95rem;width:100%;justify-content:center;padding:13px;font-size:1rem;border-radius:11px}
+.fake-btn.ghost{width:100%;justify-content:center}
+.mock-body{display:grid;grid-template-columns:270px 1fr 230px;gap:0}
+.panel{padding:16px;border-right:1px solid var(--line);background:var(--paper);position:relative}
+.panel:last-child{border-right:none;border-left:1px solid var(--line)}
+.panel h4{margin:0 0 12px;font-size:.92rem;display:flex;align-items:center;gap:8px}
+.panel h4 .st{background:var(--accent);color:#fff;font-size:.72rem;padding:2px 8px;border-radius:999px}
+.drop{border:2px dashed var(--accent);background:var(--accent-soft);border-radius:12px;padding:18px 12px;text-align:center;font-size:.82rem;position:relative}
+.drop b{display:block;font-size:.9rem;margin-bottom:2px}
+.drop span{color:var(--muted);font-size:.74rem}
+.btn-row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.btn-row .fake-btn{flex:1;justify-content:center;text-align:center}
+.field{margin-top:14px;position:relative}
+.field label{display:block;font-size:.76rem;font-weight:800;margin-bottom:5px;color:var(--muted)}
+.field .input{border:1.5px solid var(--line);border-radius:9px;padding:9px 11px;font-size:.84rem;background:var(--bg);min-height:40px;display:flex;align-items:center;color:var(--muted)}
+.tree{border:1.5px solid var(--line);border-radius:9px;padding:10px;font-size:.8rem;background:var(--bg)}
+.tree .lv1{font-weight:900}.tree .lv2{margin-left:16px}.tree .lv3{margin-left:32px;color:var(--muted)}
+.tree .row{display:flex;gap:6px;align-items:center;padding:1px 0}
+.box{width:15px;height:15px;border:1.5px solid var(--muted);border-radius:4px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;font-size:.65rem;color:#fff}
+.box.on{background:var(--accent);border-color:var(--accent)}
+.mini-btns{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+.mini-btns span{font-size:.7rem;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--paper);font-weight:700}
+.check{display:flex;gap:8px;font-size:.78rem;margin:8px 0;align-items:flex-start}
+.center-panel{padding:16px;background:var(--paper);position:relative}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;position:relative}
+.tabs span{padding:9px 13px;border-radius:9px 9px 0 0;border:1.5px solid var(--line);border-bottom:none;font-size:.8rem;font-weight:800;background:var(--bg)}
+.tabs span.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.toolbar{display:flex;flex-wrap:wrap;gap:6px;border:1.5px solid var(--line);border-radius:0 10px 10px 10px;padding:10px;position:relative;background:var(--bg)}
+.toolbar span{font-size:.72rem;font-weight:800;border:1px solid var(--line);background:var(--paper);border-radius:7px;padding:6px 9px}
+.board-wrap{display:flex;justify-content:center;padding:16px 0 6px;position:relative}
+.board{display:grid;grid-template-columns:repeat(5,1fr);width:min(320px,100%);border:2.5px solid var(--black-cell);border-radius:4px;overflow:hidden}
+.board div{aspect-ratio:1;border:.5px solid var(--grid-line);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:.95rem;position:relative;background:var(--paper)}
+.board div.b{background:var(--black-cell)}
+.board div .n{position:absolute;top:1px;left:3px;font-size:.55rem;color:var(--warm)}
+.stats{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0 14px}
+.stats span{background:var(--gold-soft);border:1px solid color-mix(in srgb,var(--gold) 45%,var(--line));font-size:.72rem;font-weight:800;border-radius:999px;padding:5px 11px}
+.clues{display:grid;grid-template-columns:1fr 1fr;gap:14px;font-size:.8rem}
+.clues h5{margin:0 0 6px;font-size:.85rem;border-bottom:2px solid var(--ink);padding-bottom:4px}
+.clues ol{margin:0;padding-left:20px;color:var(--muted)}
+.clues li{margin:3px 0}.clues li b{color:var(--ink)}
+.saved{border:1.5px solid var(--line);border-radius:10px;padding:11px;margin-top:12px;font-size:.8rem;background:var(--bg)}
+.saved b{display:block;font-size:.84rem}
+.saved .row{display:flex;gap:6px;margin-top:7px}.saved .row span{flex:1;text-align:center;border:1px solid var(--line);background:var(--paper);border-radius:7px;padding:6px;font-weight:700;font-size:.74rem}
+/* pins */
+.pin{position:absolute;top:-11px;right:-9px;z-index:5;width:26px;height:26px;border-radius:50%;background:var(--warm);color:#fff;font-weight:900;font-size:.82rem;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,.28);font-family:"Zen Maru Gothic"}
+.pin.blue{background:var(--accent)}
+.rel{position:relative}
+/* callouts */
+.callouts{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:22px}
+.callout{position:relative;background:var(--paper);border:1.5px solid var(--line);border-radius:14px;padding:16px 16px 14px 58px;box-shadow:var(--shadow)}
+.callout::before{content:"";position:absolute;top:-9px;left:34px;width:16px;height:16px;background:var(--paper);border-left:1.5px solid var(--line);border-top:1.5px solid var(--line);transform:rotate(45deg)}
+.callout .no{position:absolute;left:14px;top:14px;width:32px;height:32px;border-radius:50%;background:var(--warm);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-family:"Zen Maru Gothic"}
+.callout .no.blue{background:var(--accent)}
+.callout h3{margin:1px 0 4px;font-size:.98rem}
+.callout p{margin:0;font-size:.87rem;color:var(--muted)}
+.callout p b{color:var(--ink)}
+.callout code{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:.8em;font-weight:700;color:var(--ink)}
+/* flow */
+.flow{display:grid;gap:0}
+.fstep{display:grid;grid-template-columns:52px 1fr;gap:16px;position:relative;padding-bottom:26px}
+.fstep::before{content:"";position:absolute;left:25px;top:54px;bottom:0;width:3px;background:repeating-linear-gradient(var(--accent) 0 6px,transparent 6px 12px);opacity:.5}
+.fstep:last-child::before{display:none}
+.fstep .ic{width:52px;height:52px;border-radius:16px;background:var(--accent-soft);border:1.5px solid var(--accent);display:flex;align-items:center;justify-content:center;font-size:1.45rem;z-index:1}
+.fstep h3{margin:6px 0 4px;font-size:1.05rem}
+.fstep p{margin:0;color:var(--muted);font-size:.92rem}
+.fstep p b{color:var(--ink)}
+.warn{margin-top:10px;background:var(--warm-soft);border:1.5px solid color-mix(in srgb,var(--warm) 40%,var(--line));border-radius:11px;padding:11px 14px;font-size:.88rem}
+.warn b{color:var(--warm)}
+/* spreadsheet */
+.view-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.view-tabs button{border:1.5px solid var(--line);background:var(--paper);color:var(--ink);border-radius:999px;padding:10px 18px;font-weight:800;font-size:.88rem;cursor:pointer;font-family:inherit}
+.view-tabs button[aria-selected="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.sheet{border:1.5px solid #9aa39e;border-radius:8px;overflow:hidden;background:#fff;color:#1c2321;box-shadow:var(--shadow)}
+@media(prefers-color-scheme:dark){.sheet{background:#f4f4f2}}
+.sheet-bar{background:#217346;color:#fff;padding:8px 14px;font-size:.8rem;font-weight:800;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sheet-bar .dot{width:10px;height:10px;border-radius:50%;background:#fff;opacity:.85}
+.sheet-scroll{overflow-x:auto}
+table.grid{border-collapse:collapse;width:100%;min-width:640px;font-size:.84rem}
+table.grid th,table.grid td{border:1px solid #c8cdc9;padding:8px 10px;text-align:left;vertical-align:top}
+table.grid thead th{background:#e8ece9;text-align:center;font-weight:800;color:#3c4441;font-size:.78rem}
+table.grid th.rowno{background:#e8ece9;text-align:center;width:38px;color:#3c4441;font-weight:800}
+table.grid tr.headrow td{background:#fff2cc;font-weight:900}
+table.grid td.req{box-shadow:inset 0 0 0 2px #d95d28}
+.legend-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:.82rem}
+.legend-chips span{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:6px 12px;font-weight:700}
+.legend-chips .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+pre.raw{margin:0;background:#20241f;color:#e8f0e6;border-radius:10px;padding:16px;font-size:.8rem;line-height:1.7;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
+pre.raw .sep{color:#ffb38a;font-weight:900}
+.raw-note{font-size:.85rem;color:var(--muted);margin:10px 2px 0}
+.cols{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:16px}
+.col-card{border:1.5px solid var(--line);border-radius:13px;padding:14px;background:var(--paper)}
+.col-card .alpha{font-family:"Zen Maru Gothic";font-weight:900;font-size:1.5rem;color:var(--accent-ink)}
+.col-card h3{margin:2px 0 4px;font-size:.98rem}
+.col-card p{margin:0;font-size:.8rem;color:var(--muted)}
+.badge{display:inline-block;font-size:.68rem;font-weight:900;border-radius:999px;padding:2px 9px;margin-bottom:6px}
+.badge.must{background:var(--warm);color:#fff}
+.badge.free{background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+.alias{margin-top:16px;font-size:.9rem;background:var(--accent-soft);border-radius:12px;padding:14px 16px}
+.alias b{color:var(--accent-ink)}
+/* misc grids */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.mini-card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:var(--shadow)}
+.mini-card h3{margin:0 0 8px;font-size:1rem;display:flex;gap:8px;align-items:center}
+.mini-card p,.mini-card li{font-size:.9rem;color:var(--muted)}
+.mini-card p b,.mini-card li b{color:var(--ink)}
+.mini-card ul{margin:6px 0;padding-left:20px}
+.checklist{list-style:none;margin:8px 0;padding:0}
+.checklist li{display:flex;gap:10px;padding:9px 0;border-bottom:1px dashed var(--line);font-size:.92rem;color:var(--muted)}
+.checklist li:last-child{border-bottom:none}
+.checklist li::before{content:"✓";flex:0 0 auto;width:24px;height:24px;border-radius:7px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:.8rem;margin-top:2px}
+.checklist li b{color:var(--ink)}
+details{border:1px solid var(--line);border-radius:12px;background:var(--paper);margin-bottom:10px;overflow:hidden}
+details summary{cursor:pointer;font-weight:800;padding:15px 18px;min-height:48px;display:flex;align-items:center}
+details .body{padding:0 18px 16px;color:var(--muted);font-size:.92rem}
+details .body b{color:var(--ink)}
+footer{margin-top:56px;border-top:1px solid var(--line);padding-top:20px;color:var(--muted);font-size:.85rem;text-align:center}
+.kbd{background:var(--paper);border:1px solid var(--line);border-bottom-width:2.5px;border-radius:6px;padding:1px 7px;font-weight:800;font-size:.82em;color:var(--ink)}
+@media(max-width:980px){
+  .mock-body{grid-template-columns:1fr 1fr}
+  .center-panel{grid-column:1/-1;order:3;border-top:1px solid var(--line)}
+  .panel:last-child{border-left:none}
+  .cols{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:720px){
+  .hero{grid-template-columns:1fr}
+  .steps3{grid-template-columns:1fr}
+  .callouts{grid-template-columns:1fr}
+  .grid2{grid-template-columns:1fr}
+  .mock-body{grid-template-columns:1fr}
+  .panel{border-right:none;border-bottom:1px solid var(--line)}
+  .panel:last-child{border-bottom:none}
+  .center-panel{order:0}
+  .clues{grid-template-columns:1fr}
+  .cols{grid-template-columns:1fr}
+  .card{padding:16px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="目次">
+  <div class="topnav-in">
+    <a href="#screen">画面の見方</a><a href="#flow">作り方の流れ</a><a href="#data">単語データ（CSV/TSV）</a><a href="#play">遊び方・保存</a><a href="#faq">困ったとき</a>
+  </div>
+</nav>
+<div class="wrap">
+
+  <!-- HERO -->
+  <header class="hero">
+    <div>
+      <span class="pill"><i></i>初心者向け かんたんガイド</span>
+      <h1>単語リストを用意するだけ。<br><span class="hl">クロスワードは自動</span>で<br>できあがります。</h1>
+      <p class="lead">「クロスワード自動生成スタジオ」は、<strong>答えの単語とヒント（カギ）のリスト</strong>を読み込むと、単語が交差する盤面をコンピューターが自動で組み立ててくれるアプリです。むずかしい操作は「生成する」ボタンを押すところまで。あとは印刷したり、リンクで配って遊んでもらったりできます。</p>
+      <div class="hero-cta">
+        <a class="btn btn-main" href="#flow">作り方の流れを見る</a>
+        <a class="btn btn-sub" href="#data">単語データの作り方</a>
+      </div>
+    </div>
+    <div class="mini-board" aria-hidden="true">
+      <div class="cw">
+        <div><span class="n">1</span>タ</div><div>ン</div><div>チ</div><div>ョ</div><div class="dbl"><span class="n">2</span>ウ<span class="ab">A</span></div>
+        <div class="b"></div><div class="b"></div><div class="b"></div><div class="b"></div><div class="dbl">ミ<span class="ab">B</span></div>
+        <div><span class="n">3</span>シ</div><div>マ</div><div>エ</div><div>ナ</div><div>ガ</div>
+        <div class="b"></div><div class="b"></div><div class="b"></div><div class="b"></div><div>メ</div>
+      </div>
+      <p>二重枠 A→B を拾うと、指定する答え「ウミ」になります</p>
+    </div>
+  </header>
+
+  <div class="steps3">
+    <div class="step3"><b class="num">1</b><h3>単語リストを読み込む</h3><p>CSVなどのファイルを用意します。まずは「サンプルデータ読込」で試すのがおすすめです。</p></div>
+    <div class="step3"><b class="num">2</b><h3>条件を決めて生成</h3><p>ジャンルや盤面の大きさを選んで「クロスワードを生成する」を押すだけです。</p></div>
+    <div class="step3"><b class="num">3</b><h3>印刷・共有して遊ぶ</h3><p>PDFや画像で配布したり、プレイリンクを作ってスマホで解いてもらえます。</p></div>
+  </div>
+
+  <!-- SCREEN -->
+  <section id="screen">
+    <div class="sec-head"><div class="sec-no">1</div><div>
+      <h2>画面の見方 ― ボタンはどこに何がある？</h2>
+      <p>下の図はアプリ画面の模式図です。<strong>オレンジの番号ピン</strong>が付いた場所を、その下の吹き出しで1つずつ説明します。</p>
+    </div></div>
+
+    <div class="mock" role="img" aria-label="クロスワード自動生成スタジオの画面模式図。左に設定パネル、中央に盤面、右に保存パネルがあります">
+      <div class="mock-head">
+        <div class="t"><span class="sq"><i></i><i></i><i></i><i></i></span>クロスワード自動生成スタジオ</div>
+        <span class="fake-btn dark rel">アプリとしてインストール<span class="pin">1</span></span>
+      </div>
+      <div class="mock-body">
+        <!-- LEFT -->
+        <div class="panel">
+          <h4><span class="st">STEP 1</span>1. 単語ファイルの読込</h4>
+          <div class="drop rel"><span class="pin">2</span><b>クリックまたはファイルをドロップ</b><span>対応形式: CSV / TSV / XLSX / XLS / XLSM</span></div>
+          <div class="btn-row rel"><span class="pin">3</span><span class="fake-btn">サンプルデータ読込</span><span class="fake-btn">テンプレートCSV出力</span></div>
+          <h4 style="margin-top:20px"><span class="st">STEP 2</span>2. 作問条件・最適化設定</h4>
+          <div class="field"><label>クロスワードのタイトル（任意）</label><div class="input">例：北海道クイズ</div></div>
+          <div class="field rel"><span class="pin">4</span><label>カテゴリー・ジャンル・テーマ（複数選択可）</label>
+            <div class="tree">
+              <div class="row lv1"><span class="box on">✓</span>地域・旅</div>
+              <div class="row lv2"><span class="box on">✓</span>北海道</div>
+              <div class="row lv3"><span class="box on">✓</span>都市</div>
+              <div class="row lv1"><span class="box on">✓</span>食文化</div>
+              <div class="row lv2"><span class="box"></span>グルメ</div>
+            </div>
+            <div class="mini-btns"><span>全選択</span><span>全解除</span><span>全展開</span><span>全閉</span></div>
+          </div>
+          <div class="field"><label>指定する答え（任意）＝ 最後の答え</label><div class="input">例：ウミ</div><p style="margin:5px 0 0;font-size:.72rem;color:var(--muted);line-height:1.5">盤面に隠れる答えです。二重枠のマスを A→B→C… の順に拾うと、この単語になります。</p></div>
+          <div class="field rel"><span class="pin blue">5</span><label>答えの配置方式</label><div class="input">二重枠（拾い読み）方式 ▾</div></div>
+          <div class="field"><label>最大盤面サイズ</label><div class="input">10 × 10 ▾</div></div>
+          <div class="field"><label>目標単語数</label><div class="input">15</div></div>
+          <div class="field"><label>探索・最適化の計算上限（秒）</label><div class="input">10</div></div>
+          <label class="check"><span class="box on">✓</span>ひらがなをカタカナに統一する</label>
+          <label class="check"><span class="box on">✓</span>小書き文字（ァィゥェォッャュョ）を大文字扱いする</label>
+          <label class="check"><span class="box"></span>選択分野だけで答えの文字が不足時、未選択分野で補完する</label>
+          <div class="rel" style="margin-top:12px"><span class="pin">6</span><span class="fake-btn primary">クロスワードを生成する</span></div>
+          <div style="margin-top:8px"><span class="fake-btn ghost">計算を中止</span></div>
+        </div>
+        <!-- CENTER -->
+        <div class="center-panel">
+          <div class="tabs rel"><span class="pin blue">7</span><span class="on">解答表示</span><span>問題表示（空欄）</span><span>プレイ（入力）</span></div>
+          <div class="toolbar rel"><span class="pin">8</span>
+            <span>答え合わせ</span><span>保存</span><span>プレイリンク作成</span><span>PDF出力</span><span>JPG出力</span><span>WebP出力</span><span>CSV出力</span><span>XLSX出力</span><span>印刷</span>
+          </div>
+          <div class="board-wrap rel"><span class="pin" style="top:2px;right:6px">9</span>
+            <div class="board" aria-hidden="true">
+              <div><span class="n">1</span>タ</div><div>ン</div><div>チ</div><div>ョ</div><div class="dbl"><span class="n">2</span>ウ<span class="ab">A</span></div>
+              <div class="b"></div><div class="b"></div><div class="b"></div><div class="b"></div><div class="dbl">ミ<span class="ab">B</span></div>
+              <div><span class="n">3</span>シ</div><div>マ</div><div>エ</div><div>ナ</div><div>ガ</div>
+              <div class="b"></div><div class="b"></div><div class="b"></div><div class="b"></div><div>メ</div>
+            </div>
+          </div>
+          <div class="stats rel"><span class="pin blue" style="top:-12px">10</span><span>盤面サイズ 5×4</span><span>配置語数 3語</span><span>交差マス 2</span><span>充填率 60%</span><span>指定する答え ウミ（A→B）</span></div>
+          <div class="clues rel"><span class="pin" style="top:-10px;right:-6px">11</span>
+            <div><h5>ヨコのカギ</h5><ol><li><b>1.</b> 頭頂部が赤い特別天然記念物の大型鳥類</li><li><b>3.</b> 雪の妖精と呼ばれる白くて丸い小鳥</li></ol></div>
+            <div><h5>タテのカギ</h5><ol><li><b>2.</b> 産卵のために砂浜へ上陸する、海にすむカメ</li></ol><p style="margin:8px 0 0;color:var(--muted)"><b style="color:var(--ink)">最後の答え：</b>二重枠 A（ウ）→ B（ミ）を拾うと「ウミ」</p></div>
+          </div>
+        </div>
+        <!-- RIGHT -->
+        <div class="panel">
+          <h4><span class="st">STEP 3</span>3. 生成データの保存・読込</h4>
+          <div class="rel"><span class="pin">12</span><span class="fake-btn ghost" style="margin-bottom:8px">現在のクロスワードを保存</span></div>
+          <span class="fake-btn ghost" style="margin-bottom:8px">JSONとして保存</span>
+          <span class="fake-btn ghost">JSONから読込</span>
+          <div class="saved"><b>保存済みデータ</b><span style="color:var(--muted)">北海道クイズ（5×4）</span><div class="row"><span>読込</span><span>削除</span></div></div>
+          <p style="font-size:.78rem;color:var(--muted);margin:12px 0 0">保存した作問は、このパネルからいつでも呼び出せます。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- CALLOUTS -->
+    <div class="callouts">
+      <div class="callout"><span class="no">1</span><h3>アプリとしてインストール</h3><p>アプリを端末に入れておけるボタンです。入れなくてもブラウザでそのまま使えます。よく使う人は入れておくと起動が速くなります。</p></div>
+      <div class="callout"><span class="no">2</span><h3>単語ファイルの置き場（ドロップゾーン）</h3><p>作問のもとになる単語リストのファイルを、ここに<strong>ドラッグ＆ドロップ</strong>するか、クリックして選びます。対応形式は <b>CSV / TSV / XLSX / XLS / XLSM</b> です。ファイルの作り方は<a href="#data">下の章</a>で説明します。</p></div>
+      <div class="callout"><span class="no">3</span><h3>サンプルデータ読込 ／ テンプレートCSV出力</h3><p><b>サンプルデータ読込</b>は、お試し用の単語リストをその場で読み込むボタン。まず触ってみたい人はこれが一番早いです。<b>テンプレートCSV出力</b>は、空のひな形ファイルをダウンロードするボタンで、自分の単語を書くときの土台になります。</p></div>
+      <div class="callout"><span class="no">4</span><h3>カテゴリー・ジャンル・テーマの選択ツリー</h3><p>読み込んだ単語の分類が木（ツリー）状に並びます。使いたい分類にチェックを入れると、その単語だけが作問の候補になります。<b>全選択／全解除</b>でまとめて切り替え、<b>全展開／全閉</b>でツリーの開閉ができます。</p></div>
+      <div class="callout"><span class="no blue">5</span><h3>「指定する答え」と答えの配置方式</h3><p>まず大事な点：<b>「指定する答え」は「必ず入れたい単語を指定する欄」ではありません。</b>完成したクロスワードの中に隠れる<b>“最後の答え”</b>です。<br><b>二重枠（拾い読み）方式（標準）</b>では、盤面の特定のマスに<b>二重枠と A・B・C… のラベル</b>が付きます。そのマスの文字を <b>A→B→C の順に拾って組み合わせる</b>と、指定した答えの単語になります。アプリは、そうなるように盤面を自動で組みます。<b>例：</b>答えを「ウミ」と指定すると、「ウ」のマスに A、「ミ」のマスに B の二重枠が付き、解いた人が A・B を拾うと「ウミ」になります（このページの例示盤面がその形です）。<br><b>シード語（直接配置）方式だけは例外</b>で、こちらは答えの語そのものを盤面の中央に直接置いて、そこから作り始める方式です。迷ったら二重枠のままで大丈夫です。その下の<b>最大盤面サイズ（7×7〜15×15）</b>・<b>目標単語数</b>・<b>計算上限（秒）</b>は、最初は初期値のままで問題ありません。</p></div>
+      <div class="callout"><span class="no">6</span><h3>クロスワードを生成する</h3><p>この大きなボタンが主役です。押すとコンピューターが単語の組み合わせを大量に試して（＝探索・最適化）、一番きれいに交差する盤面を探します。時間がかかるときは<b>計算を中止</b>で止められます。</p></div>
+      <div class="callout"><span class="no blue">7</span><h3>表示切替タブ</h3><p><b>解答表示</b>＝答えが入った完成図、<b>問題表示（空欄）</b>＝配布用の空欄盤面、<b>プレイ（入力）</b>＝その場で文字を入力して解けるモード、の3つを切り替えます。印刷や配布の前は「問題表示」で確認しましょう。</p></div>
+      <div class="callout"><span class="no">8</span><h3>ツールバー（出力・共有のボタン群）</h3><p><b>答え合わせ</b>はプレイ中の正誤チェック、<b>保存</b>は作問の保存、<b>プレイリンク作成</b>は解いてもらうためのURL発行です。配布用には <b>PDF出力／JPG出力／WebP出力</b>、データとして残すなら <b>CSV出力／XLSX出力</b>、紙なら<b>印刷</b>を使います。</p></div>
+      <div class="callout"><span class="no">9</span><h3>盤面グリッド</h3><p>生成されたクロスワード本体です。白いマスに文字が入り、黒いマスは区切りです。マスの左上の小さな数字が、その単語の番号で、下の「カギ（ヒント）」と対応しています。この例では ヨコ1「タンチョウ」・ヨコ3「シマエナガ」・タテ2「ウミガメ」の3語が入っています。<b>オレンジの二重枠</b>にも注目してください：「ウ」のマスに A、「ミ」のマスに B と付いていて、A→B の順に拾うと指定する答え「ウミ」になります。</p></div>
+      <div class="callout"><span class="no blue">10</span><h3>統計チップ</h3><p>盤面の出来ばえを示す数字です。<b>交差マス</b>が多いほど単語同士がよく絡んだ良い盤面で、<b>充填率</b>は盤面の埋まり具合、<b>最適化スコア</b>は総合評価です。数字を比べながら生成し直すと、より良い盤面に出会えます。</p></div>
+      <div class="callout"><span class="no">11</span><h3>ヨコのカギ ／ タテのカギ</h3><p>ヒント（カギ）の一覧です。横方向に読む単語が「ヨコ」、縦方向が「タテ」。番号は盤面の数字と対応しています。配布時は盤面とこの一覧がセットになります。</p></div>
+      <div class="callout"><span class="no">12</span><h3>生成データの保存・読込パネル</h3><p><b>現在のクロスワードを保存</b>で作問をアプリ内に保存し、あとから<b>読込／削除</b>ができます。別の端末へ移したいときやバックアップには<b>JSONとして保存</b>（ファイル書き出し）と<b>JSONから読込</b>を使います。JSONとは、データを丸ごと記録するための形式のことです。</p></div>
+    </div>
+  </section>
+
+  <!-- FLOW -->
+  <section id="flow">
+    <div class="sec-head"><div class="sec-no">2</div><div>
+      <h2>作り方の流れ ― 4ステップ</h2><p>初めての人は、この順番どおりに進めれば1問作れます。</p>
+    </div></div>
+    <div class="card">
+      <div class="flow">
+        <div class="fstep"><div class="ic">📄</div><div><h3>ステップ1：単語リストを用意して読み込む</h3><p>まずは<b>サンプルデータ読込</b>ボタンを押してみてください。ファイルが手元にある人は、左パネルのドロップゾーンに放り込むだけです。自作リストの作り方は<a href="#data">次の章</a>でくわしく説明します。</p></div></div>
+        <div class="fstep"><div class="ic">🎛️</div><div><h3>ステップ2：作問条件を決める</h3><p>分類ツリーで使いたいジャンルにチェックを入れます。タイトルは任意です。<b>「指定する答え」も任意で、これは“必ず入れたい単語”ではなく、完成した盤面に隠れる“最後の答え”</b>です。二重枠（拾い読み）方式では、特定のマスに二重枠と A・B・C… のラベルが付き、その文字を A→B→C の順に拾うと指定した単語になります（例：ウミ）。決めなくても作問できます。3つのチェックボックスは、文字の扱いの細かい調整です ― <b>ひらがなをカタカナに統一</b>と<b>小書き文字を大文字扱い</b>はオン推奨、<b>未選択分野で補完</b>は文字が足りないときに他の分野から借りてくる設定です。</p></div></div>
+        <div class="fstep"><div class="ic">✨</div><div><h3>ステップ3：「クロスワードを生成する」を押す</h3><p>しばらく待つと盤面が組み上がります。気に入らなければ、条件を少し変えてもう一度生成すればOKです。何度でも作り直せます。</p>
+          <div class="warn"><b>うまく生成できないときは：</b>アプリの案内どおり、<b>選択するジャンルを増やす</b>か、<b>盤面サイズを大きくする</b>のが効きます。候補の単語が多いほど、交差させやすくなるためです。</div></div></div>
+        <div class="fstep"><div class="ic">🎁</div><div><h3>ステップ4：配る・遊ぶ・保存する</h3><p><b>PDF出力</b>や<b>印刷</b>で紙に、<b>プレイリンク作成</b>でURLを配ればスマホでそのまま解いてもらえます。作問自体は右パネルから保存しておきましょう。</p></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DATA -->
+  <section id="data">
+    <div class="sec-head"><div class="sec-no">3</div><div>
+      <h2>単語データの作り方 ― CSV / TSV は「作問データベース」</h2>
+      <p>単語リストのファイルは、そのまま<strong>作問データベース</strong>になります。1行＝1単語で、貯めれば貯めるほど大きな盤面が作れるようになります。表計算ソフト（ExcelやGoogleスプレッドシート）でふつうの表として編集できます。</p>
+    </div></div>
+
+    <div class="card">
+      <h3 class="maru" style="margin-top:0">表計算ソフトで開くと、こう見えます</h3>
+      <p style="color:var(--muted);font-size:.92rem;margin-top:4px">下の3つの見方を切り替えて比べてみてください。<b>CSVでもTSVでも、表計算ソフトで開いた見た目はまったく同じ表</b>になります。違うのはファイルの中での区切り方だけです。</p>
+      <div class="view-tabs" role="tablist" aria-label="データの見方切替">
+        <button role="tab" aria-selected="true" data-view="sheet">📊 表で見る（表計算ソフト）</button>
+        <button role="tab" aria-selected="false" data-view="csv">CSVの中身</button>
+        <button role="tab" aria-selected="false" data-view="tsv">TSVの中身</button>
+      </div>
+
+      <div id="view-sheet">
+        <div class="sheet">
+          <div class="sheet-bar"><span class="dot"></span>単語リスト.xlsx ― 表計算ソフトで開いた画面（イメージ）</div>
+          <div class="sheet-scroll">
+          <table class="grid" aria-label="単語リストの表計算グリッド">
+            <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead>
+            <tbody>
+              <tr class="headrow"><th class="rowno">1</th><td>ワード</td><td>ヒント</td><td>カテゴリー</td><td>ジャンル</td><td>テーマ</td></tr>
+              <tr><th class="rowno">2</th><td class="req">サッポロ</td><td class="req">北海道の道庁所在地。時計台や雪まつりで有名</td><td>地域・旅</td><td>北海道</td><td>都市</td></tr>
+              <tr><th class="rowno">3</th><td class="req">ジンギスカン</td><td class="req">羊肉をドーム型の鉄鍋で焼いて食べる郷土料理</td><td>食文化</td><td>グルメ</td><td>肉料理</td></tr>
+              <tr><th class="rowno">4</th><td class="req">シマエナガ</td><td class="req">雪の妖精と呼ばれる白くて丸い小鳥</td><td>自然・生き物</td><td>動物</td><td>鳥類</td></tr>
+              <tr><th class="rowno">5</th><td style="color:#98a09b">（次の単語…）</td><td style="color:#98a09b">（そのヒント…）</td><td></td><td></td><td></td></tr>
+            </tbody>
+          </table>
+          </div>
+        </div>
+        <div class="legend-chips">
+          <span><span class="sw" style="background:#fff2cc;border:1px solid #c9c2b2"></span>1行目＝列名（ヘッダー行）</span>
+          <span><span class="sw" style="background:#fff;border:2px solid #d95d28"></span>オレンジ枠＝必ず書く列（A・B）</span>
+          <span>2行目から下＝単語データ（1行に1単語）</span>
+        </div>
+      </div>
+
+      <div id="view-csv" hidden>
+        <pre class="raw">ワード<span class="sep">,</span>ヒント<span class="sep">,</span>カテゴリー<span class="sep">,</span>ジャンル<span class="sep">,</span>テーマ
+サッポロ<span class="sep">,</span>北海道の道庁所在地。時計台や雪まつりで有名<span class="sep">,</span>地域・旅<span class="sep">,</span>北海道<span class="sep">,</span>都市
+ジンギスカン<span class="sep">,</span>羊肉をドーム型の鉄鍋で焼いて食べる郷土料理<span class="sep">,</span>食文化<span class="sep">,</span>グルメ<span class="sep">,</span>肉料理
+シマエナガ<span class="sep">,</span>雪の妖精と呼ばれる白くて丸い小鳥<span class="sep">,</span>自然・生き物<span class="sep">,</span>動物<span class="sep">,</span>鳥類</pre>
+        <p class="raw-note"><b>CSV</b>は、列と列の間を<strong>カンマ「,」</strong>で区切ったテキストファイルです（オレンジ色の部分）。拡張子は <span class="kbd">.csv</span>。中身はただの文字なので、メモ帳でも開けます。</p>
+      </div>
+
+      <div id="view-tsv" hidden>
+        <pre class="raw">ワード<span class="sep">⇥</span>ヒント<span class="sep">⇥</span>カテゴリー<span class="sep">⇥</span>ジャンル<span class="sep">⇥</span>テーマ
+サッポロ<span class="sep">⇥</span>北海道の道庁所在地。時計台や雪まつりで有名<span class="sep">⇥</span>地域・旅<span class="sep">⇥</span>北海道<span class="sep">⇥</span>都市
+ジンギスカン<span class="sep">⇥</span>羊肉をドーム型の鉄鍋で焼いて食べる郷土料理<span class="sep">⇥</span>食文化<span class="sep">⇥</span>グルメ<span class="sep">⇥</span>肉料理
+シマエナガ<span class="sep">⇥</span>雪の妖精と呼ばれる白くて丸い小鳥<span class="sep">⇥</span>自然・生き物<span class="sep">⇥</span>動物<span class="sep">⇥</span>鳥類</pre>
+        <p class="raw-note"><b>TSV</b>は、区切りがカンマではなく<strong>タブ（キーボードのTabキー分の空白）</strong>になったものです（⇥ の部分）。拡張子は <span class="kbd">.tsv</span>。ヒント文の中にカンマが含まれる場合は、TSVのほうが崩れにくいです。</p>
+      </div>
+
+      <h3 class="maru" style="margin:26px 0 4px">5つの列の意味</h3>
+      <div class="cols">
+        <div class="col-card"><div class="alpha">A</div><span class="badge must">必須</span><h3>ワード</h3><p>答えになる単語。カタカナで書くのが基本です（例：サッポロ）。</p></div>
+        <div class="col-card"><div class="alpha">B</div><span class="badge must">必須</span><h3>ヒント</h3><p>その単語の「カギ」になる説明文。解く人へのヒントです。</p></div>
+        <div class="col-card"><div class="alpha">C</div><span class="badge free">任意</span><h3>カテゴリー</h3><p>一番大きな分類（大分類）。例：地域・旅、食文化。</p></div>
+        <div class="col-card"><div class="alpha">D</div><span class="badge free">任意</span><h3>ジャンル</h3><p>中くらいの分類（中分類）。例：北海道、グルメ。</p></div>
+        <div class="col-card"><div class="alpha">E</div><span class="badge free">任意</span><h3>テーマ</h3><p>一番細かい分類（小分類）。例：都市、肉料理、鳥類。</p></div>
+      </div>
+      <p style="font-size:.9rem;color:var(--muted)">分類は <b style="color:var(--ink)">カテゴリー（大）→ ジャンル（中）→ テーマ（小）</b> の3階層です。アプリの選択ツリーはこの3階層がそのまま木状に表示されたもの。分類を書いておくと、「北海道の単語だけで1問」といった作り分けができるようになります。書かなくても作問はできます。</p>
+      <div class="alias">💡 <b>列名は別名でもOKです。</b> 1行目の列名は、ワード＝「単語」、ヒント＝「カギ」、カテゴリー＝「大分類」、ジャンル＝「中分類」「分野」、テーマ＝「小分類」でも自動で認識されます。手元にある別の表をそのまま持ち込めることがあります。</div>
+
+      <h3 class="maru" style="margin:24px 0 4px">自作リストを作るときの手順</h3>
+      <ul class="checklist">
+        <li><span><b>テンプレートCSV出力</b>ボタンでひな形をダウンロードする（列名が最初から入っています）</span></li>
+        <li><span>表計算ソフトで開いて、2行目から<b>1行に1単語</b>ずつ、ワードとヒントを書いていく</span></li>
+        <li><span>分類したい単語にはカテゴリー・ジャンル・テーマも埋める（空欄でもOK）</span></li>
+        <li><span>CSV形式で保存して、アプリのドロップゾーンに読み込む</span></li>
+        <li><span>単語は<b>多めに用意する</b>のがコツ。候補が多いほど交差しやすく、良い盤面になります</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- PLAY -->
+  <section id="play">
+    <div class="sec-head"><div class="sec-no">4</div><div>
+      <h2>遊び方・配り方・保存のしかた</h2><p>作ったクロスワードは、紙・画像・リンクの3通りで届けられます。</p>
+    </div></div>
+    <div class="grid2">
+      <div class="mini-card"><h3>🔗 プレイリンクで配る</h3>
+        <p>ツールバーの<b>プレイリンク作成</b>を押すと、解く専用のURLが発行されます。発行後は<b>URLをコピー</b>して相手に送るか、<b>新しいタブで開く</b>で動作を確認できます。相手はアプリの「プレイ（入力）」画面でそのまま解けます。</p>
+        <p>解き終わると、結果を残すボタンが出ます：</p>
+        <ul><li><b>結果画像を保存</b> ― 解いた盤面を画像で保存</li><li><b>結果をコピー</b> ― 結果テキストをコピー</li><li><b>X (Twitter) で共有</b> ／ <b>LINE で共有</b> ― SNSでシェア</li></ul>
+      </div>
+      <div class="mini-card"><h3>🖨️ 紙・画像・データで出す</h3>
+        <ul>
+          <li><b>PDF出力</b> ― 配布・印刷に最適な形式</li>
+          <li><b>JPG出力 / WebP出力</b> ― 画像として貼りたいとき</li>
+          <li><b>印刷</b> ― そのままプリンターへ</li>
+          <li><b>CSV出力 / XLSX出力</b> ― 使った単語の一覧をデータで残す</li>
+          <li><b>答え合わせ</b> ― プレイ中に入力した答えの正誤チェック</li>
+        </ul>
+        <p>配布前にはタブを<b>問題表示（空欄）</b>に切り替えて、答えが見えていないか必ず確認してください。</p>
+      </div>
+      <div class="mini-card"><h3>💾 保存は2通り</h3>
+        <p><b>アプリ内保存</b>（右パネルの「現在のクロスワードを保存」）は手軽で、一覧から<b>読込／削除</b>できます。<b>JSONとして保存</b>はファイルとして書き出す方法で、バックアップや別の端末への移動に使います。戻すときは<b>JSONから読込</b>です。</p>
+      </div>
+      <div class="mini-card"><h3>🎯 良い盤面のコツ</h3>
+        <ul>
+          <li>単語リストは<b>多めに</b>用意する（候補が多いほど交差しやすい）</li>
+          <li>盤面サイズは、単語が少なければ<b>小さめ</b>、多ければ大きめ</li>
+          <li>生成し直すたびに盤面は変わるので、<b>統計チップ</b>を見比べて良いものを残す</li>
+          <li>最後の答えを決めたいときは<b>指定する答え</b>欄へ ― 二重枠のマスを A→B→C… の順に拾うと、その単語が現れるように作られます</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq">
+    <div class="sec-head"><div class="sec-no">5</div><div>
+      <h2>困ったとき</h2><p>よくあるつまずきと、その対処です。</p>
+    </div></div>
+    <details><summary>生成に失敗する・単語がほとんど入らない</summary><div class="body">アプリの案内どおり、<b>選択するジャンルを増やす</b>か、<b>盤面サイズを大きくする</b>のが基本の対処です。それでも入らない場合は、単語リスト自体に候補を足すと改善します。また「選択分野だけで答えの文字が不足時、未選択分野で補完する」にチェックを入れると、他の分野の単語も使えるようになります。</div></details>
+    <details><summary>ファイルが読み込めない</summary><div class="body">対応形式は <b>CSV / TSV / XLSX / XLS / XLSM</b> です。1行目に列名（ワード／ヒント…）があるか、A列がワード・B列がヒントになっているかを確認してください。迷ったら<b>テンプレートCSV出力</b>のひな形にデータを移すのが確実です。</div></details>
+    <details><summary>ひらがなの単語がうまく扱われない</summary><div class="body">設定の<b>「ひらがなをカタカナに統一する」</b>にチェックを入れてください。盤面はカタカナで統一されます。「ッ」や「ャ」などの小さい文字が気になる場合は<b>「小書き文字を大文字扱いする」</b>もオンにします。</div></details>
+    <details><summary>計算が終わらない・止めたい</summary><div class="body"><b>計算を中止</b>ボタンでいつでも止められます。盤面サイズが大きい・目標単語数が多いほど計算は重くなります。「探索・最適化の計算上限（秒）」を短くすると、指定した秒数で自動的に打ち切られます。</div></details>
+    <details><summary>配った相手に答えが見えてしまう</summary><div class="body">配布前に表示タブが<b>問題表示（空欄）</b>になっているか確認してください。「解答表示」のままPDFや画像を出すと答え入りで出力されます。プレイリンクは解く専用画面なので、答えは表示されません。</div></details>
+  </section>
+
+  <footer>
+    <p>クロスワード自動生成スタジオ かんたんガイド ― まずは「サンプルデータ読込」→「クロスワードを生成する」の2クリックからどうぞ。</p>
+  </footer>
+</div>
+<script>
+(function(){
+  var tabs=document.querySelectorAll('.view-tabs [data-view]');
+  var views={sheet:document.getElementById('view-sheet'),csv:document.getElementById('view-csv'),tsv:document.getElementById('view-tsv')};
+  tabs.forEach(function(t){
+    t.addEventListener('click',function(){
+      tabs.forEach(function(x){x.setAttribute('aria-selected','false')});
+      t.setAttribute('aria-selected','true');
+      Object.keys(views).forEach(function(k){views[k].hidden=(k!==t.getAttribute('data-view'))});
+    });
+  });
+})();
+</script>
+</body>
+</html>
