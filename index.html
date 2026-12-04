@@ -580,6 +580,7 @@
       display: flex;
       flex-direction: column;
       align-items: center;
+      align-items: safe center;
       overflow-x: auto;
       padding: 16px 8px;
     }
@@ -3488,6 +3489,15 @@ self.onmessage = function (e) {
     });
   }
 
+  // 盤面がコンテナ幅に収まるセルサイズを返す（狭い画面では基本サイズより縮小する）
+  function fitCellPx(cols, basePx) {
+    const availW = (el.boardContainer.clientWidth || 0) - 16; // board-container の左右 padding 8px×2
+    if (availW <= 0 || !cols) return basePx;
+    const fit = Math.floor((availW - (cols - 1) - 5) / cols); // gap 1px×(列数-1) + 外枠 2.5px×2
+    if (fit <= 0) return basePx;
+    return Math.max(18, Math.min(basePx, fit));
+  }
+
   function renderResult() {
     if (!currentResult) return;
     const res = currentResult;
@@ -3530,6 +3540,7 @@ self.onmessage = function (e) {
     const gridEl = document.createElement('div');
     gridEl.className = 'crossword-grid';
     gridEl.style.gridTemplateColumns = `repeat(${res.cols}, var(--cell-size))`;
+    gridEl.style.setProperty('--cell-size', `${fitCellPx(res.cols, cellPx)}px`);
 
     for (let r = 0; r < res.rows; r++) {
       for (let c = 0; c < res.cols; c++) {
@@ -4068,6 +4079,13 @@ self.onmessage = function (e) {
     boardClone.style.padding = '8px 0 18px 0';
     wrapper.appendChild(boardClone);
 
+    // 出力画像は従来どおり基本セルサイズで描く（画面側の縮小の影響を受けないように）
+    const cloneGrid = boardClone.querySelector('.crossword-grid');
+    if (cloneGrid && currentResult) {
+      const md = Math.max(currentResult.rows, currentResult.cols);
+      cloneGrid.style.setProperty('--cell-size', `${md <= 9 ? 46 : (md <= 12 ? 40 : 34)}px`);
+    }
+
     const cluesClone = el.cluesPanel.cloneNode(true);
     cluesClone.style.display = 'block';
     cluesClone.style.border = 'none';
@@ -4461,6 +4479,21 @@ self.onmessage = function (e) {
   // 初期化：保存一覧読込 & URLハッシュにプレイリンクがあれば自動起動
   renderSavedPuzzlesSelect();
   window.addEventListener('hashchange', tryLoadPlayLinkFromHash);
+
+  // 回転・リサイズ時も盤面が幅に収まるよう、表示中グリッドのセルサイズだけを再計算する（再描画はしないので入力内容は消えない）
+  let boardResizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (!currentResult) return;
+    clearTimeout(boardResizeTimer);
+    boardResizeTimer = setTimeout(() => {
+      if (!currentResult) return;
+      const grid = el.boardContainer.querySelector('.crossword-grid');
+      if (!grid) return;
+      const maxDim = Math.max(currentResult.rows, currentResult.cols);
+      const basePx = maxDim <= 9 ? 46 : (maxDim <= 12 ? 40 : 34);
+      grid.style.setProperty('--cell-size', `${fitCellPx(currentResult.cols, basePx)}px`);
+    }, 150);
+  });
   tryLoadPlayLinkFromHash();
 })();
 </script>
